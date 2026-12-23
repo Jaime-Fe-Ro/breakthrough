@@ -20,15 +20,29 @@ Best scores and settings stay on each device.
 
 ## Code
 
-The game is all in `index.html`, with no build step. The fragment shader `sceneFS` draws
-the whole scene; the script below it runs the game. To run it locally:
+Plain JavaScript modules, no build step and no packages. To run it locally:
 
     python -m http.server 8950 --bind 127.0.0.1
 
-- Difficulty and pacing: the "Tuning" block (`speedAt`, `intervalAt`, `TRIP`, `BREAK`, `WORLDS`).
-- Barrier shapes exist twice: `shape()` in the shader and `shapeSD()` in the script.
-  Change both together, or what you see will not match what you hit.
-- Tick **Dev tools** on the start screen to skip stages, freeze, or let the autopilot play.
-- Pushing to `main` updates the live game a minute or two later.
+| File | What it does |
+|---|---|
+| `js/config.js` | Tuning: speed, spacing, difficulty, where stages begin |
+| `js/shapes.js` | Barrier shapes and how tight they get |
+| `js/game.js` | The rules: movement, barriers, hits, stages. Sends events, never touches the page |
+| `js/shaders/scene.js` | The picture: tunnel, patterns, colours, barriers, ship |
+| `js/shaders/post.js` | Finishing pass: colour split, hit tint, vignette, grain |
+| `js/render.js` | Turns the game's state into the shaders' numbers |
+| `js/sound.js` | Synthesised music and effects |
+| `js/input.js` | Touch, mouse and keyboard |
+| `js/ui.js`, `js/dev.js` | Menus and display, dev panel |
+| `js/settings.js` | Saved choices and best scores, dev switches |
+| `js/main.js` | Start-up, frame loop, vibration |
+| `sw.js` | Offline copy |
+
+After a change, run `node tests/check.mjs` (needs Node 22 and Chrome). Add `--shots` to
+save a picture of each stage in `tests/shots/`. In the game, **Dev tools** on the start
+screen can skip stages, freeze, or let the autopilot play.
+
+Pushing to `main` updates the live game a minute or two later.
 
 The fonts, Climate Crisis and Overpass, are under the SIL Open Font License (see `fonts/`).
