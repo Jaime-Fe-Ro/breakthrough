@@ -11,6 +11,8 @@ const FILES = [
   "icons/icon-192.png", "icons/icon-512.png", "icons/full-180.png",
 ];
 
+const wait = ms => new Promise(done => setTimeout(done, ms));
+
 async function download() {
   return Promise.all(FILES.map(async file => {
     const r = await fetch(file, { cache: "no-cache" });
@@ -22,20 +24,25 @@ async function save(files) {
   const cache = await caches.open(CACHE);
   await Promise.all(files.map(([file, r]) => cache.put(file, r)));
 }
-const wait = ms => new Promise(done => setTimeout(done, ms));
+/* Never let a full disk or a failed download stop the game from opening. */
+async function trySave(files) { try { if (files) await save(files); } catch {} }
+const saved = async request => (await caches.open(CACHE)).match(request, { ignoreSearch: true });
 
+/* Checks for changes, but opens the saved copy if the signal is weak or anything goes wrong.
+   A download that arrives late is saved once this visit has loaded, ready for the next one. */
 async function openPage(e) {
-  const update = download();
-  const inTime = await Promise.race([update.then(() => true, () => false), wait(PATIENCE).then(() => false)]);
-  if (inTime) await save(await update);
-  else e.waitUntil(update.then(async files => { await wait(5000); await save(files); }, () => {}));   // for next time
-  return (await caches.match("./")) || fetch(e.request);
+  const files = download().catch(() => null);
+  const inTime = await Promise.race([files.then(() => true), wait(PATIENCE).then(() => false)]);
+  if (inTime) await trySave(await files);
+  else e.waitUntil(files.then(async late => { await wait(5000); await trySave(late); }));
+  return (await saved("./")) || fetch(e.request);
 }
 
 self.addEventListener("install", e => e.waitUntil(download().then(save).then(() => self.skipWaiting())));
 self.addEventListener("activate", e => e.waitUntil(self.clients.claim()));
 self.addEventListener("fetch", e => {
-  if (e.request.method !== "GET" || !e.request.url.startsWith(self.registration.scope)) return;
-  const isGame = e.request.mode === "navigate" && [self.registration.scope, self.registration.scope + "index.html"].includes(e.request.url.split(/[?#]/)[0]);
-  e.respondWith(isGame ? openPage(e) : caches.match(e.request, { ignoreSearch: true }).then(saved => saved || fetch(e.request)));
+  const { method, mode, url } = e.request, home = self.registration.scope;
+  if (method !== "GET" || !url.startsWith(home)) return;
+  const isGame = mode === "navigate" && [home, home + "index.html"].includes(url.split(/[?#]/)[0]);
+  e.respondWith(isGame ? openPage(e) : saved(e.request).then(r => r || fetch(e.request)));
 });

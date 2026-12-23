@@ -27,11 +27,13 @@ const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/cs
 const server = createServer((req, res) => {
   const path = join(root, decodeURIComponent(req.url.split("?")[0]).replace(/\/$/, "/index.html"));
   if (!existsSync(path)) { res.writeHead(404).end(); return; }
-  res.writeHead(200, { "content-type": TYPES[extname(path)] ?? "text/plain" }).end(readFileSync(path));
+  /* The same caching headers as GitHub Pages. */
+  res.writeHead(200, { "content-type": TYPES[extname(path)] ?? "text/plain", "cache-control": "max-age=600", vary: "Accept-Encoding" }).end(readFileSync(path));
 });
 await new Promise(done => server.listen(0, "127.0.0.1", done));
 const url = `http://127.0.0.1:${server.address().port}/`;
 
+/* A short path on purpose: in a long one, Chrome on Windows cannot overwrite offline files. */
 const profile = mkdtempSync(join(tmpdir(), "breakthrough-"));
 const chrome = spawn(chromePath, ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--no-first-run", "about:blank"], { stdio: "ignore" });
 const portFile = join(profile, "DevToolsActivePort");
@@ -107,9 +109,11 @@ if (process.argv.includes("--shots")) {
 }
 
 await run(`return navigator.serviceWorker.ready.then(() => 1)`);
+const opens = () => run(`return G.mode === "home" && G.dist > 438 && !!navigator.serviceWorker.controller`);
+for (const visit of ["second", "third"]) { await send("Page.navigate", { url }); await sleep(2500); check(await opens(), `opens a ${visit} time, online`); }
 server.closeAllConnections(); await new Promise(done => server.close(done));
 await send("Page.reload"); await sleep(2500);
-check(await run(`return G.mode === "home" && G.dist > 438`), "opens again with the server gone");
+check(await opens(), "opens again with the server gone");
 
 await finish();
 console.log(problems.length ? `\n${problems.length} problem(s)` : "\nAll good");
