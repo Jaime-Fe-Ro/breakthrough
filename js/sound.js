@@ -1,12 +1,15 @@
-/* Music and effects, all synthesised. The mix opens up as the trip deepens. */
+/* Music and effects, all synthesised. The mix opens up a little with each section. */
 import { clamp, pick } from "./util.js";
-import { hyperAt, tripAt } from "./config.js";
+import { DOOR, TAKEOFF, follow } from "./config.js";
 import { G, isLive, on } from "./game.js";
 import { settings } from "./settings.js";
 
 const ROOT = 36.71;                          // D1
 const SCALE = [0, 1, 4, 5, 7, 8, 11];        // double harmonic
 const hz = i => ROOT*Math.pow(2, (SCALE[((i%7) + 7)%7] + 12*Math.floor(i/7))/12);
+
+/* How full the music is, 0 to 1. It drops back for the come-up, where nothing happens yet. */
+const energyAt = m => follow([[0, .05], [3, .25], [TAKEOFF - .1, .5], [TAKEOFF + .1, .7], [DOOR, .7], [DOOR + .2, .2], [10, .35]], m);
 
 let ac, out, echo, filter;
 let nextBeat = 0, beat = 0;
@@ -57,36 +60,38 @@ function hiss(t, len, vol, from, to) {
   s.connect(f).connect(g).connect(out); s.start(t);
 }
 
-function playBeat(t, trip, hyper) {
+function playBeat(t, energy) {
   const s = beat%16;
   if (s%4 === 0) note(120, t, .2, .55, { type: "sine", slideTo: 38 });
-  if ([2, 3, 6, 10, 11, 14].includes(s)) note(hz(pick([0, 0, 7, 1]))*2, t, .16, .1 + .06*trip, { type: "sawtooth" });
-  if (s%2 === 0 && Math.random() < .15 + .55*trip) note(hz(21 + pick([0, 2, 4, 6, 7, 9])), t, .3, .045 + .03*trip, { wet: .5 });
-  if (Math.random() < hyper*.6) note(hz(28 + (beat*3)%11), t, .22, .035, { type: "sine", wet: .9 });
-  if (s%4 === 2) hiss(t, .05, .05 + .05*trip, 7000, 5000);
+  if ([2, 3, 6, 10, 11, 14].includes(s)) note(hz(pick([0, 0, 7, 1]))*2, t, .16, .1 + .06*energy, { type: "sawtooth" });
+  if (s%2 === 0 && Math.random() < .1 + .6*energy) note(hz(21 + pick([0, 2, 4, 6, 7, 9])), t, .3, .045 + .03*energy, { wet: .5 });
+  if (s%4 === 2) hiss(t, .05, .05 + .05*energy, 7000, 5000);
 }
 
 /* Called every frame: follows the game and schedules the next few beats. */
 export function updateSound() {
   if (!ac) return;
-  const audible = settings.sound && isLive(), t = ac.currentTime, trip = tripAt(G.dist), hyper = hyperAt(G.dist);
+  const audible = settings.sound && isLive(), t = ac.currentTime, energy = energyAt(G.minute);
   out.gain.setTargetAtTime(audible ? .75 : 0, t, audible ? .15 : .35);
-  filter.frequency.setTargetAtTime((150 + 700*trip + 500*hyper*(1 + Math.sin(G.clock*.7)))*(.35 + .65*G.slow), t, .1);
+  filter.frequency.setTargetAtTime((150 + 700*energy)*(.35 + .65*G.slow), t, .1);
   if (!audible) { nextBeat = t + .1; return; }
   if (nextBeat < t) nextBeat = t + .02;
   while (nextBeat < t + .12) {
-    playBeat(nextBeat, trip, hyper);
+    playBeat(nextBeat, energy);
     beat++;
-    nextBeat += 60/(92 + 40*clamp(G.dist/2600, 0, 1))/4;
+    nextBeat += 60/(92 + 24*clamp(G.minute/10, 0, 1))/4;
   }
 }
 
 /* Effects */
 const effect = (name, fn) => on(name, data => { if (ac && settings.sound && ac.state === "running") fn(ac.currentTime, data); });
-effect("pass", (t, close) => { hiss(t, .22, .2, 900, 260); if (close) note(hz(30), t, .35, .12, { wet: .8 }); });
-effect("phase", (t, p) => { if (G.mode === "play") note(p ? 220 : 660, t, .22, .16, { type: "sine", wet: .7, slideTo: p ? 660 : 220 }); });
+const chime = (t, notes, gap, len, vol) => notes.forEach((n, i) => note(hz(n), t + i*gap, len, vol, { wet: .8 }));
+effect("pass", (t, close) => { hiss(t, .18, .12, 900, 260); if (close) note(hz(30), t, .35, .12, { wet: .8 }); });
+effect("light", t => note(hz(28 + G.lights%7), t, .3, .08, { type: "sine", wet: .7 }));   // climbs the scale as they are caught
+effect("key", t => chime(t, [21, 25, 28, 32], .07, .9, .12));
+effect("door", t => { hiss(t, 1.1, .35, 200, 2400); chime(t, [14, 18, 21, 25, 28], .12, 1.2, .1); });
 effect("hit", t => { hiss(t, .7, .8, 1800, 90); note(150, t, .6, .6, { type: "square", wet: .3, slideTo: 30 }); });
-effect("world", (t, world) => { if (!world.jumped) [14, 16, 18, 21, 25].forEach((n, i) => note(hz(n), t + i*.09, 1.4, .1, { wet: .8 })); });
+effect("section", (t, section) => { if (!section.jumped) chime(t, [14, 16, 18, 21, 25], .09, 1.4, .1); });
 
 on("start", wake);
 on("resume", wake);

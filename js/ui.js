@@ -1,78 +1,98 @@
 /* Menus and the display over the game. */
-import { $ } from "./util.js";
-import { BREAK, STARTS, WORLDS } from "./config.js";
+import { $, clock } from "./util.js";
 import { G, endRun, isLive, on, pauseRun, resumeRun, startRun } from "./game.js";
+import { BUILT, END, SECTIONS, sectionAt } from "./sections/index.js";
 import { best, onComputer, save, saveBest, settings } from "./settings.js";
-
-const HINTS = onComputer
-  ? { steer: "Arrow keys, WASD or drag to steer", phase: "No gap in this slice. Press space to phase" }
-  : { steer: "Drag anywhere to steer", phase: "No gap in this slice. Tap to phase" };
 
 /* Shows one of the menus, or none during a run. */
 function show(id) {
-  for (const s of ["home", "over", "paused"]) $(s).hidden = s !== id;
+  for (const s of ["home", "options", "over", "paused", "next"]) $(s).hidden = s !== id;
   $("hud").hidden = !isLive();
-}
-function toast(text) {
-  const t = $("toast");
-  t.textContent = text; t.classList.remove("show"); void t.offsetWidth; t.classList.add("show");
 }
 function drawLives() {
   [...$("lives").children].forEach((el, i) => el.classList.toggle("gone", i >= G.lives));
   $("lives").setAttribute("aria-label", Math.max(0, G.lives) + " hits left");
 }
+const chosen = () => BUILT.find(s => s.id === settings.start) ?? BUILT[0];
 function drawStarts() {
-  $("starts").innerHTML = STARTS.map(({ id, name, at }) => `
+  $("starts").innerHTML = BUILT.map(({ id, name, from }) => `
     <label>
-      <input type="radio" name="start" id="start-${id}" value="${id}" ${id === settings.start ? "checked" : ""}>
-      <span>${name}<b>${best[id] ? `Best ${best[id]} m` : `From ${at} m`}</b></span>
+      <input type="radio" name="start" id="start-${id}" value="${id}" ${id === chosen().id ? "checked" : ""}>
+      <span>${name}<b>${best[id] ? `Best ${clock(best[id])}` : `From ${clock(from)}`}</b></span>
     </label>`).join("");
+  drawStartLine();
 }
-/* Called every frame. */
-export function updateHud() {
-  if (!isLive()) return;
-  $("depth").textContent = Math.floor(G.dist);
-  $("hint").classList.toggle("show", !!G.hint);
-  if (G.hint) $("hint").textContent = HINTS[G.hint];
+/* Under "Tap to start": where the run begins and the best from there. Empty for someone new. */
+function drawStartLine() {
+  const { id, name, from } = chosen();
+  $("startLine").hidden = !from && !best[id];
+  $("startLine").textContent = best[id] ? `${name}, best ${clock(best[id])}` : `${name}, from ${clock(from)}`;
 }
+/* Called every frame. A run has no words: a moving ring shows how to steer. */
+export function updateHud() { $("steerHint").classList.toggle("show", G.hint); }
 
-function showResult({ depth, close, cheat }) {
-  const before = best[settings.start] || 0, record = depth > before && !cheat;
-  if (record) saveBest(settings.start, depth);
+function showResult({ minute, finished, close, lights, cheat, section }) {
+  const { id } = chosen(), before = best[id] ?? 0, record = minute > before && !cheat;
+  if (record) saveBest(id, minute);
+  drawStarts();
+  if (finished) return showNext("You reached the end of what is built so far.");
+  const upcoming = SECTIONS.find(s => s.from > minute), away = Math.ceil((upcoming.from - minute)*60);
   const parts = [
-    record ? (before ? `You beat ${before} m.` : "That is your first mark.") : `Your best is ${before} m.`,
-    close === 1 ? "1 close call." : `${close} close calls.`,
+    record ? (before ? `You beat ${clock(before)}.` : "") : `Your best is ${clock(before)}.`,
+    `${lights} ${lights === 1 ? "light" : "lights"}, ${close} close ${close === 1 ? "call" : "calls"}.`,
+    away < 30 ? `${upcoming.name} was ${away} s away.` : "",
   ];
-  const goal = WORLDS.find(w => w.at > depth);
-  if (goal && goal.at - depth < 260) parts.push(`${goal.name.replace("\u00ad", "")} was ${goal.at - depth} m away.`);
-  $("overTitle").textContent = record && before ? "New best" : depth >= BREAK[1] ? "Back to Earth" : "Run over";
-  $("overDepth").textContent = depth;
-  $("overLine").textContent = cheat ? "Dev tools changed this run, so it doesn't count towards your best." : parts.join(" ");
-  $("toast").classList.remove("show"); $("hint").classList.remove("show");
-  drawStarts(); show("over");
+  $("overTitle").textContent = record && before ? "New best" : "Run over";
+  $("overTime").textContent = clock(minute);
+  $("overSection").textContent = section.name;
+  $("overLine").textContent = cheat ? "Dev tools changed this run, so it doesn't count towards your best." : parts.filter(Boolean).join(" ");
+  show("over");
+}
+/* The plan for the part that is not built yet, from sections/next.js. */
+function showNext(line) {
+  const { name, steps } = sectionAt(END);
+  $("nextTitle").textContent = name;
+  $("nextLine").textContent = line;
+  $("nextSteps").innerHTML = steps.map(([title, text]) => `<li><b>${title}</b>${text}</li>`).join("");
+  show("next");
+  $("next").scrollTop = 0;
 }
 
-on("start", () => { drawLives(); show(null); toast(WORLDS[G.world].name); });
+on("start", () => { drawLives(); show(null); });
 on("pause", () => show("paused"));
 on("resume", () => show(null));
 on("over", showResult);
 on("lives", drawLives);
-on("world", world => toast(world.name));
 
-const play = () => startRun((STARTS.find(s => s.id === settings.start) || STARTS[0]).at);
+const play = () => startRun(chosen().from);
 $("play").onclick = $("again").onclick = play;
-$("toHome").onclick = () => { G.mode = "home"; show("home"); };
+const openSettings = () => { show("options"); $("options").scrollTop = 0; $("closeSettings").focus({ preventScroll: true }); };
+const closeSettings = () => { show("home"); $("openSettings").focus(); };
+$("openSettings").onclick = openSettings;
+$("closeSettings").onclick = closeSettings;
+$("toHome").onclick = () => { G.mode = "home"; openSettings(); };
+$("openNext").onclick = () => showNext(`The game is built up to ${clock(END)}. After that:`);
+$("closeNext").onclick = () => { G.mode = "home"; show("home"); };
+addEventListener("keydown", e => {
+  if (e.key === "Escape" && !$("options").hidden) closeSettings();
+  else if ((e.key === "Enter" || e.key === " ") && !e.repeat && !$("home").hidden && !e.target.closest?.("button")) { e.preventDefault(); play(); }
+});
 $("pause").onclick = pauseRun;
 $("resume").onclick = resumeRun;
 $("quit").onclick = endRun;
 document.addEventListener("visibilitychange", () => { if (document.hidden) pauseRun(); });
 
-$("starts").addEventListener("change", e => save("start", e.target.value));
+$("starts").addEventListener("change", e => { save("start", e.target.value); drawStartLine(); });
+function drawCalm() { document.body.classList.toggle("calm", settings.calm); }
 for (const key of ["sound", "calm"]) {
   $(key).checked = settings[key];
-  $(key).onchange = e => save(key, e.target.checked);
+  $(key).onchange = e => { save(key, e.target.checked); drawCalm(); };
 }
-if (onComputer) $("how").textContent = "Steer through the gaps with the arrow keys, WASD or a mouse drag. Space or a click phases, P pauses.";
+drawCalm();
+if (onComputer) {
+  $("tapWord").textContent = "Click to start";
+  $("how").textContent = "Steer with the arrow keys, WASD, or by dragging with the mouse. P pauses.";
+}
 drawStarts();
 
 /* Installing as an app, where the browser offers it. */

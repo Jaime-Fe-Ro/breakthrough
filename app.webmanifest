@@ -1,7 +1,7 @@
 {
   "name": "Breakthrough",
   "short_name": "Breakthrough",
-  "description": "A road tunnel that slowly turns into hyperspace.",
+  "description": "Drive a road tunnel, climb its walls, then take off.",
   "id": "./",
   "start_url": "./",
   "scope": "./",

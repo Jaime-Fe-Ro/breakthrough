@@ -1,45 +1,45 @@
-/* Tuning: pacing, difficulty and where each stage begins. All distances are in metres. */
-import { clamp, lerp, smooth } from "./util.js";
+/* Tuning that spans the whole run. Time is in minutes of play, and lengths along the tunnel are in metres.
+   Across the tunnel, 1 is the centre to the wall. Angles start at the road and grow to the right:
+   0 is the road, PI/2 the right wall, PI the ceiling. */
+import { lerp, smooth } from "./util.js";
 
-/* Space inside the tube: x and y with radius 1, z in metres. */
-export const SHIP_Z = 2.2;               // ship's distance ahead of G.dist
-export const SHIP_R = .095;              // ship's size when hitting things
-export const REACH = .84;                // how far from the centre the ship can go
+/* The value at a minute, easing from each [minute, value] point to the next. */
+export function follow(points, minute) {
+  const i = points.findIndex(([at]) => at > minute);
+  if (i < 1) return points[i ? points.length - 1 : 0][1];   // past the last point, or before the first
+  const [from, a] = points[i - 1], [to, b] = points[i];
+  return lerp(a, b, smooth(from, to, minute));
+}
+
+/* ---------- The course ---------- */
+export const speedAt = m => follow([[0, 14], [3, 17], [7, 19], [8, 18], [10, 21]], m);   // metres per second
+
+/* How far up the walls the ship can go. Studs on the wall mark the edge. */
+export const ROAD = .62;                 // the whole of the road, and no more
+export const climbAt = m => follow([[2.4, ROAD], [3, 1], [4, 1.7], [5, 2.5], [5.8, Math.PI]], m);
+
+/* 0 is held to the wall, 1 is free to fly anywhere. */
+export const TAKEOFF = 7;
+export const liftAt = m => follow([[TAKEOFF, 0], [TAKEOFF + .05, 1]], m);
+
+/* The square rises into a cube with the highest point it has climbed to. By takeoff it is one anyway. */
+export const tallFrom = (highest, m) => Math.max(smooth(.7, 2.2, highest), smooth(6, 6.9, m));
+
+/* The door at the end of takeoff. The clock waits here until it has been opened with the key. */
+export const DOOR = 8;
+
+/* ---------- The ship ---------- */
+export const SHIP_R = .085;              // half its width
+export const HOVER = .03;                // gap between the ship and the wall
+export const REACH = .84;                // how far from the centre it can fly
+export const STEER = 2.7;                // distance moved per screen width dragged
 export const MAX_LIVES = 3;
-export const STEER = 2.7;                // tube units moved per screen width dragged
+export const LIGHTS_PER_LIFE = 10;       // lights caught to get a life back
 
-/* What the shader sees. VIEW squeezes depth so gaps can be read earlier. */
-export const EYE = 3.1;                  // depth of the ship; also SHIP_Z in shaders/scene.js
-export const VIEW = .56;                 // shader units per metre
-export const THICK = .5/VIEW;            // barrier thickness; .5 is also THICK in shaders/scene.js
+/* ---------- The view ---------- */
+export const EYE = 3.1;                  // how far the ship is from the camera
+export const VIEW = .56;                 // view units per metre; squeezes depth so gaps can be read earlier
+export const THICK = .5/VIEW;            // barrier thickness
+export const SEE = 92;                   // how far ahead things are placed
 
-export const TRIP = [140, 820];          // concrete turns into chrysanthemum
-export const BREAK = [900, 1150];        // the tube unrolls onto the screen; no barriers in here
-export const tripAt = d => smooth(...TRIP, d);
-export const hyperAt = d => smooth(...BREAK, d);
-
-export const STARTS = [
-  { id: "tube", name: "Tube", at: 0 },
-  { id: "flower", name: "Chrysanthemum", at: 560 },
-  { id: "hyper", name: "Hyperspace", at: BREAK[1] },
-];
-export const WORLDS = [
-  { at: 0, name: "The tube" },
-  { at: 200, name: "Onset" },
-  { at: 560, name: "Chrysan\u00adthemum" },   // soft hyphen, for narrow screens
-  { at: BREAK[0], name: "Breakthrough" },
-  { at: BREAK[1], name: "Hyperspace" },
-  { at: 1700, name: "Deeper" },
-  { at: 2400, name: "Deeper still" },
-  { at: 3300, name: "No floor" },
-];
-export const worldAt = d => WORLDS.filter(w => w.at <= d).length - 1;
-
-/* Metres per second, and seconds between barriers. */
-export const speedAt = d => 11 + 6*clamp(d/900, 0, 1) + 7*clamp((d - 1150)/2200, 0, 1);
-export const intervalAt = d => d < BREAK[0]
-  ? lerp(1.55, .95, clamp(d/850, 0, 1))
-  : lerp(1.4, .78, clamp((d - 1150)/1900, 0, 1));
-
-/* How tight barriers are, 0 to 1. See makeShape() in shapes.js. */
-export const levelAt = d => d > BREAK[1] ? clamp(.35 + (d - 1150)/2200, 0, 1) : clamp(d/850, 0, 1);
+export const DEMO = [4.4, 9.8];          // the stretch that flies itself behind the menus

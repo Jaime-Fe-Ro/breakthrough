@@ -25,7 +25,9 @@ function frame(now) {
 }
 
 const buzz = pattern => { try { navigator.vibrate?.(pattern); } catch {} };
-on("tap", () => buzz(8));
+on("light", () => buzz(5));
+on("key", () => buzz([20, 40, 20]));
+on("door", () => buzz([15, 30, 15, 30, 40]));
 on("pass", close => { if (close) buzz(5); });
 on("blocked", () => buzz(20));
 on("hit", () => buzz([40, 30, 70]));
@@ -34,10 +36,15 @@ if (gl) {
   $("view").addEventListener("webglcontextlost", e => { e.preventDefault(); pauseRun(); });
   $("view").addEventListener("webglcontextrestored", setupGL);
   setupGL();
-  startDemo(438);
+  startDemo();
   requestAnimationFrame(now => { last = now; frame(now); });
 } else {
   $("home").hidden = true; $("nogl").hidden = false;
 }
 
-if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+if ("serviceWorker" in navigator) {
+  const { serviceWorker } = navigator, updating = !!serviceWorker.controller;
+  serviceWorker.register("sw.js").catch(() => {});
+  /* When files were added or removed, the old game opens once more while the new one downloads. Swap it in, but never during a run. */
+  serviceWorker.addEventListener("controllerchange", () => { if (updating && G.mode === "home") location.reload(); });
+}

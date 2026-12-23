@@ -1,86 +1,76 @@
-/* The rules: movement, barriers, hits and stages. Never touches the page;
-   sound, screens and vibration react to the events it sends. */
-import { clamp, pick, rand, smooth } from "./util.js";
-import { BREAK, MAX_LIVES, REACH, SHIP_R, SHIP_Z, STEER, THICK, WORLDS, hyperAt, intervalAt, levelAt, speedAt, tripAt, worldAt } from "./config.js";
-import { SEALED, SPOTS, barrierSD, makeShape, sealed, shapeSD, wideHole } from "./shapes.js";
+/* The rules: movement, hits, the key and the door, and moving through the sections. Never touches the
+   page; sound, screens and vibration react to the events it sends. */
+import { clamp, lerp, smooth, wrap } from "./util.js";
+import { DEMO, DOOR, EYE, HOVER, LIGHTS_PER_LIFE, MAX_LIVES, REACH, SEE, SHIP_R, STEER, THICK, VIEW, climbAt, liftAt, speedAt, tallFrom } from "./config.js";
+import { END, sectionAt } from "./sections/index.js";
+import { roomAt } from "./shapes.js";
 import { cheating, dev, settings } from "./settings.js";
 
-/* Events: start, pause, resume, over(result), hit, blocked, pass(close), phase(p), tap, world(world), lives. */
+/* Events: start, pause, resume, over(result), hit, blocked, pass(close), light, key, door, section(section), lives. */
 const listeners = {};
 export const on = (name, fn) => { (listeners[name] ??= []).push(fn); };
 const emit = (name, data) => { for (const fn of listeners[name] ?? []) fn(data); };
 
-/* What a run starts from. */
-const fresh = () => ({
-  dist: 0, start: 0,                 // metres travelled, and where the run began
-  x: 0, y: 0, tx: 0, ty: 0, vx: 0,   // ship, where it is heading, sideways speed
-  phase: 0, w: 0,                    // chosen slice, and the ship's eased position in the 4th dimension
+/* What a run starts from, at any minute. */
+const fresh = minute => ({
+  minute, dist: 0,                   // where in the course, and metres travelled
+  section: sectionAt(minute),
+  x: 0, y: -1, tx: 0, ty: -1, vx: 0, // ship, where it is heading, sideways speed
+  a: 0, tilt: 0,                     // angle round the tunnel from the road, and how the ship is turned
+  high: 0, tall: tallFrom(0, minute),// highest angle climbed to, and how much of a cube it is, 0 to 1
+  things: [], nextZ: 48, lastZ: 0,   // what is ahead, and where the next lot goes
+  filling: null, placed: 0, gap: 0,  // section being placed, how many lots of it so far, last way through
+  key: false, through: minute >= DOOR,   // has the key, and has passed the door
   lives: MAX_LIVES, safe: 0,         // seconds of safety left after a hit
   slow: 1, hit: 0, shake: 0, fade: 0, dieT: 0, roll: 0,
-  barriers: [], nextZ: 0, hyperMade: 0,
-  taps: 0, moved: 0, close: 0, world: 0, hint: "",
+  moved: 0, close: 0, lights: 0, hint: false,
 });
 export const G = {
   mode: "home",                      // home | play | dying | paused | over
   cheat: false,                      // dev tools changed this run
-  time: 0, clock: 0,                 // visual time (slower when calm), real time
-  camX: 0, camY: 0, bendX: 0, bendY: 0, keyX: 0, keyY: 0,
-  ...fresh(),
+  clock: 0, camX: 0, camY: 0, bendX: 0, bendY: 0, keyX: 0, keyY: 0,
+  ...fresh(0),
 };
 
 export const isLive = () => G.mode === "play" || G.mode === "dying";
 const isDemo = () => G.mode === "home" || G.mode === "over";   // flies itself behind the menus
 
 /* ---------- Runs ---------- */
-export function reset(at) {
-  Object.assign(G, fresh(), { dist: at, start: at, world: worldAt(at), nextZ: at + (at === BREAK[1] ? 48 : 40) });
-}
-export function startRun(at) { reset(at); G.mode = "play"; G.cheat = false; spawn(); emit("start"); }
+export function startRun(minute) { Object.assign(G, fresh(minute), { mode: "play", cheat: false }); spawn(); emit("start"); }
 export function pauseRun() { if (G.mode === "play") { G.mode = "paused"; emit("pause"); } }
 export function resumeRun() { if (G.mode === "paused") { G.mode = "play"; G.slow = .2; emit("resume"); } }
+export function startDemo() { Object.assign(G, fresh(DEMO[0]), { x: 1, y: 0, tx: 1, ty: 0, a: Math.PI/2 }); spawn(); }   // up on the wall
 export function endRun() {
-  const result = { depth: Math.floor(G.dist), close: G.close, cheat: G.cheat };
+  const { minute, close, lights, cheat, section } = G;
   G.mode = "over";
-  reset(Math.min(result.depth, 1500));
-  emit("over", result);
+  startDemo();
+  emit("over", { minute: Math.min(minute, END), finished: minute >= END, close, lights, cheat, section });
 }
-export function startDemo(at) { reset(at); G.fade = 1; spawn(); }
 
-/* Dev tools: carry on from another depth. */
-export function jump(d) {
-  const before = G.world, dist = clamp(d, 0, 4000);
-  Object.assign(G, { dist, barriers: [], nextZ: dist + 40, hyperMade: 0, taps: 0, cheat: true, safe: .8, slow: 1, world: worldAt(dist) });
-  if (dist < BREAK[1] - 40) G.phase = 0;
+/* Dev tools: carry on from another minute. */
+export function jump(minute) {
+  const { lives, moved, close, lights, section } = G;
+  Object.assign(G, fresh(clamp(minute, 0, END)), { lives, moved, close, lights, cheat: true, fade: 1, safe: .8 });
   spawn();
-  if (G.world !== before) emit("world", { ...WORLDS[G.world], jumped: true });
+  if (G.section !== section) emit("section", { ...G.section, jumped: true });
 }
 
-/* ---------- Barriers ---------- */
-function makeBarrier(z) {
-  const level = levelAt(z);
-  const b = { z, A: makeShape(level), B: null, spin: 0, gone: 0, state: 0, near: 9 };
-  if (z <= BREAK[1]) {
-    if (z > 330 && Math.random() < level*.75) b.spin = rand(.03, .03 + .07*level)*pick([-1, 1]);
-  } else {
-    const n = G.hyperMade++;
-    b.B = makeShape(level);
-    /* The first two teach phasing: one slice sealed, a wide hole in the other. */
-    const shut = n === 0 ? 0 : n === 1 ? 1 : Math.random() < .55 ? pick([0, 1]) : -1;
-    if (n < 2) { b.A = wideHole(); b.B = { ...b.A }; }
-    if (shut === 0) b.A = sealed();
-    if (shut === 1) b.B = sealed();
-    if (n > 3 && Math.random() < .3 + level*.4) b.spin = rand(.03, .05 + .06*level)*pick([-1, 1]);
-  }
-  if (settings.calm) b.spin *= .4;
-  return b;
+/* ---------- What comes next ---------- */
+/* The minute at which something this far away will arrive. It stops at the door until that has been placed. */
+function arrival(z) {
+  const m = G.minute + (z - G.dist)/speedAt(G.minute)/60, placed = G.things.find(t => t.kind === "door");
+  if (G.through) return m;
+  return placed ? Math.max(m, DOOR) : Math.min(m, DOOR - 1e-6);
 }
 function spawn() {
-  if (dev.clear && G.mode === "play") { G.barriers = []; G.nextZ = G.dist + 40; return; }
-  while (G.nextZ < G.dist + 75) {
-    let z = G.nextZ;
-    if (z > BREAK[0] + 20 && z < BREAK[1] + 30) z = BREAK[1] + 30;
-    G.barriers.push(makeBarrier(z));
-    G.nextZ = z + speedAt(z)*intervalAt(z)*rand(.92, 1.12);
+  if (dev.clear && G.mode === "play") { G.things = []; G.lastZ = G.dist; G.nextZ = G.dist + 40; return; }
+  while (G.nextZ < G.dist + SEE) {
+    const z = G.nextZ, m = arrival(z), section = sectionAt(m);
+    if (!section.fill) return;
+    if (section !== G.filling) { G.filling = section; G.placed = 0; }
+    const { things, wait } = section.fill(z, m, G);
+    G.things.push(...things);
+    G.placed++; G.lastZ = z; G.nextZ = z + wait*speedAt(m);
   }
 }
 
@@ -88,121 +78,140 @@ function spawn() {
 /* dx, dy in screen widths, y down. Turned with the camera, so right is always right. */
 export function steer(dx, dy) {
   const c = Math.cos(G.roll), s = Math.sin(G.roll), x = dx*STEER*settings.sens, y = -dy*STEER*settings.sens;
-  G.tx += c*x - s*y; G.ty += s*x + c*y; G.moved += Math.hypot(x, y);
+  [G.tx, G.ty] = keepIn(G.tx + c*x - s*y, G.ty + s*x + c*y, Math.atan2(G.tx, -G.ty));
+  G.moved += Math.hypot(x, y);
 }
-function setPhase(p) { if (p !== G.phase) { G.phase = p; emit("phase", p); } }
-export function tap() {
-  if (G.mode !== "play" || G.dist < BREAK[1] - 40) return;
-  G.taps++; setPhase(1 - G.phase); emit("tap");
-}
-
-/* The nearest safe spot and slice for a barrier. */
-function safeSpot(b) {
-  let least = 1e9, out = null;
-  for (const phase of b.B ? [0, 1] : [G.phase]) {
-    const s = phase && b.B ? b.B : b.A;
-    for (const [x, y] of SPOTS) {
-      const sd = shapeSD(s, x, y);
-      if (sd < SHIP_R + .04) continue;
-      const cost = Math.hypot(x - G.x, y - G.y) + (phase !== G.phase ? .5 : 0) - Math.min(sd, .25)*2;
-      if (cost < least) { least = cost; out = { x, y, phase }; }
-    }
-  }
-  return out;
+/* How far out the ship can be. On the wall it sits on its base, so it moves in as it grows taller. */
+const outer = () => lerp(1 - HOVER - SHIP_R*G.tall, REACH, liftAt(G.minute));
+/* The nearest place the ship is allowed to be: on the road, up the walls, or anywhere after takeoff. was is
+   the angle it is coming from, so it cannot skip across the part of the ceiling that is still closed. */
+function keepIn(x, y, was) {
+  const climb = climbAt(G.minute), far = outer(), r = clamp(Math.hypot(x, y), far*(1 - liftAt(G.minute)), far);
+  let a = Math.atan2(x, -y);
+  if (climb < Math.PI) a = clamp(was + wrap(a - was), -climb, climb);
+  return [Math.sin(a)*r, -Math.cos(a)*r, a];
 }
 function autopilot(dt, next, ahead) {
-  const hurry = Math.max(1, dev.speed);
-  const [from, phaseFrom, rate] = isDemo() ? [16, 9, 4] : [speedAt(G.dist)*.7, 4*hurry, 9*hurry];
-  const spot = next && ahead < from && safeSpot(next);
-  if (!spot) return;
-  const k = 1 - Math.exp(-dt*rate);
-  G.tx += (spot.x - G.tx)*k; G.ty += (spot.y - G.ty)*k;
-  if (next.B && ahead < phaseFrom) setPhase(spot.phase);
+  const demo = isDemo(), speed = speedAt(G.minute);
+  if (!next || ahead > speed*(demo ? 1 : .7)) return;
+  const k = 1 - Math.exp(-dt*(demo ? 5 : 9*Math.max(1, dev.speed))), { way } = next;
+  if (way.a === undefined) { G.tx += (way.x - G.tx)*k; G.ty += (way.y - G.ty)*k; }
+  else {
+    const now = Math.atan2(G.tx, -G.ty), turn = climbAt(G.minute) < Math.PI ? way.a - now : wrap(way.a - now), a = now + turn*k;
+    G.tx = Math.sin(a)*2; G.ty = -Math.cos(a)*2;
+  }
 }
 
 /* ---------- One tick ---------- */
 export function step(dt) {
   G.clock += dt;
-  G.time += dt*(settings.calm ? .35 : 1);
   G.fade = Math.min(1, G.fade + dt*2.2);
   if (G.mode === "dying" && (G.dieT += dt) > 1.1) return endRun();
 
   const playing = G.mode === "play", demo = isDemo();
   if (playing && cheating()) G.cheat = true;
-  const next = G.barriers.find(b => b.state < 2 && !b.gone);
-  const ahead = next ? next.z - G.dist - SHIP_Z : 99;
-  const shut = next?.B && (G.phase ? next.B : next.A).type === SEALED;
+  const next = G.things.find(t => t.way && !t.gone && t.z + depth(t) > G.dist);
 
-  /* Speed. Slows for the first few sealed barriers, and recovers after a hit. */
-  const learning = playing && shut && !dev.auto && G.taps < 3 && ahead < 15;
-  const want = G.mode === "dying" ? 0 : learning ? .3 : 1;
+  /* Speed. Drops after a hit, and recovers. */
+  const want = G.mode === "dying" ? 0 : 1;
   G.slow += (want - G.slow)*(1 - Math.exp(-dt*(want < G.slow ? 9 : 2.6)));
-  G.dist += (demo ? 11 : speedAt(G.dist)*dev.speed)*G.slow*dt;
-  if (demo && G.dist > 1750) reset(300);
+  const pace = dt*G.slow*(demo ? .7 : dev.speed);
+  G.dist += speedAt(G.minute)*pace;
+  G.minute += pace/60;
+  if (!G.through && !(dev.clear && playing)) G.minute = Math.min(G.minute, DOOR - 1e-6);   // wait for the key
+  if (demo && G.minute > DEMO[1]) startDemo();
+  if (playing && G.minute >= END) return endRun();
 
-  if (demo || playing && dev.auto) autopilot(dt, next, ahead);
+  if (demo || playing && dev.auto) autopilot(dt, next, next ? next.z - G.dist : 0);
   if (playing && (G.keyX || G.keyY)) steer(G.keyX*dt*.95, G.keyY*dt*.95);
   moveShip(dt);
   moveCamera(dt);
-  collide(dt, playing);
-  while (G.barriers.length && G.barriers[0].z < G.dist) G.barriers.shift();
+  meet(dt, playing);
+  const behind = G.dist - EYE/VIEW;
+  G.things = G.things.filter(t => t.z > behind && t.gone < 1.75);
   spawn();
 
-  if (playing) enterWorlds();
-  G.hint = G.mode !== "play" ? ""
-    : G.moved < .5 && G.dist - G.start < 60 ? "steer"
-    : shut && G.taps < 3 && ahead < 26 ? "phase" : "";
+  const section = sectionAt(G.minute);
+  if (section !== G.section) {
+    G.section = section;
+    if (playing) { emit("section", section); addLife(); }   // each new section gives a life back
+  }
+  G.hint = playing && !dev.auto && G.moved < .3;
 }
 
 function moveShip(dt) {
-  const m = Math.hypot(G.tx, G.ty);
-  if (m > REACH) { G.tx *= REACH/m; G.ty *= REACH/m; }
-  const k = 1 - Math.exp(-dt*26), before = G.x;
-  G.x += (G.tx - G.x)*k; G.y += (G.ty - G.y)*k;
-  G.vx += ((G.x - before)/Math.max(dt, .001) - G.vx)*(1 - Math.exp(-dt*8));
-  G.w += clamp(G.phase - G.w, -dt/.15, dt/.15);
+  const lift = liftAt(G.minute), before = G.x, ease = (rate) => 1 - Math.exp(-dt*rate);
+  if (lift > 0 && lift < 1) { G.tx *= 1 - dt*.3; G.ty *= 1 - dt*.3; }   // the wall lets go
+  [G.tx, G.ty] = keepIn(G.tx, G.ty, G.a);
+  [G.x, G.y, G.a] = keepIn(G.x + (G.tx - G.x)*ease(26), G.y + (G.ty - G.y)*ease(26), G.a);
+  G.vx += ((G.x - before)/Math.max(dt, .001) - G.vx)*ease(8);
+  /* On the wall its base faces the wall. In the air it settles to the nearest quarter-turn. */
+  G.tilt = lift > 0 ? G.tilt + (Math.round(G.tilt/(Math.PI/2))*Math.PI/2 - G.tilt)*ease(1.5) : G.a;
+  if (lift === 0) G.high = Math.max(G.high, Math.abs(G.a));
+  G.tall += (tallFrom(G.high, G.minute) - G.tall)*ease(3);
   G.safe = Math.max(0, G.safe - dt);
   G.hit *= Math.exp(-dt*3.2); G.shake *= Math.exp(-dt*5);
 }
 
+/* On the wall the camera hangs back towards the middle, to look down on the ship. In the air it follows. */
 function moveCamera(dt) {
-  const k = 1 - Math.exp(-dt*9), trip = tripAt(G.dist), hyper = hyperAt(G.dist), { calm } = settings;
-  G.camX += (G.x*.6 - G.camX)*k; G.camY += (G.y*.6 - G.camY)*k;
-  const sway = calm ? 0 : trip*.35*Math.sin(G.dist*.011) + hyper*.5*Math.sin(G.dist*.0073);
-  G.roll = sway*smooth(0, 1, trip) + (calm ? 0 : clamp(G.vx*.035, -.12, .12));
-  const bend = (1 - hyper)*smooth(20, 160, G.dist)*(calm ? .4 : 1);
+  const k = 1 - Math.exp(-dt*9), lift = liftAt(G.minute), { calm } = settings;
+  G.camX += (G.x*lerp(.35, .6, lift) - G.camX)*k; G.camY += (G.y*lerp(-.25, .6, lift) - G.camY)*k;
+  G.roll = calm ? 0 : clamp(G.vx*.035, -.12, .12);
+  const bend = smooth(20, 160, G.dist)*(calm ? .4 : 1);
   G.bendX = bend*.0062*Math.sin(G.dist*.012); G.bendY = bend*.0046*Math.sin(G.dist*.0087 + 1.3);
 }
 
-/* Barrier state: 0 ahead, 1 passing the ship, 2 behind. gone > 0 once smashed. */
-function collide(dt, playing) {
-  for (const b of G.barriers) {
-    if (b.gone) { b.gone += dt*4; continue; }
-    const rel = b.z - G.dist - SHIP_Z;
-    if (rel >= 0 || b.state === 2) continue;
-    b.state = 1;
-    const sd = barrierSD(b, G.x, G.y, G.w);
-    b.near = Math.min(b.near, sd);
-    if (sd < SHIP_R*.8 && G.safe <= 0 && G.mode === "play") strike(b);
-    else if (rel < -THICK) {
-      b.state = 2;
-      if (!playing) continue;
-      const close = b.near < SHIP_R + .07 && G.safe <= 0;
-      if (close) G.close++;
-      emit("pass", close);
+/* ---------- Meeting things ---------- */
+/* How far behind its z a thing can still be touched. */
+const depth = t => t.kind === "block" ? t.l + .15 : t.kind === "barrier" || t.kind === "door" ? THICK : 0;
+/* Room between the ship and a thing. Below zero is a hit, with a little forgiveness. */
+function roomFrom(t) {
+  if (t.kind !== "block") return roomAt(t.shape, G.x, G.y, SHIP_R*.8);
+  const r = Math.hypot(G.x, G.y), over = 1 - t.h - (r + SHIP_R*G.tall*.8);
+  return Math.max(over, Math.abs(wrap(t.a - Math.atan2(G.x, -G.y)))*r - t.w - SHIP_R*.75);
+}
+/* state: 0 ahead, 1 passing the ship, 2 behind. gone > 0 once smashed or caught. */
+function meet(dt, playing) {
+  for (const t of G.things) {
+    if (t.gone) { t.gone += dt*4; continue; }
+    const ahead = t.z - G.dist;
+    if (t.kind === "door") openDoor(t, ahead, playing);
+    if (t.state === 2 || ahead > (t.kind === "block" ? depth(t) : 0)) continue;
+    if (t.kind === "light" || t.kind === "key") { t.state = 2; touch(t, playing); continue; }
+    t.state = 1;
+    const room = roomFrom(t);
+    t.close ||= room < .07;
+    if (room < 0 && G.safe <= 0 && playing) strike(t);
+    else if (ahead < -depth(t)) {
+      t.state = 2;
+      const close = t.close && G.safe <= 0;
+      if (playing && close) G.close++;
+      if (playing && (close || t.way)) emit("pass", close);
     }
   }
 }
-function strike(b) {
-  b.gone = 1;
+function touch(t, playing) {
+  if (Math.hypot(t.x - G.x, t.y - G.y) > (t.kind === "key" ? .27 : .22)) return;
+  t.gone = 1;
+  if (t.kind === "key") { G.key = true; if (playing) emit("key"); return; }
+  G.lights++;
+  if (!playing) return;
+  emit("light");
+  if (G.lights%LIGHTS_PER_LIFE === 0) addLife();
+}
+/* The door only comes once the key is caught. The key flies ahead to it, and it opens. */
+function openDoor(t, ahead, playing) {
+  if (ahead < 20 && !t.open && playing) emit("door");
+  t.open = Math.max(t.open, smooth(20, 7, ahead));
+  t.shape.size = t.open*1.1;
+  if (ahead < 0 && !G.through) { G.through = true; G.key = false; G.minute = Math.max(G.minute, DOOR); }
+}
+function strike(t) {
+  t.gone = 1;
   if (dev.safe) { G.safe = .4; G.hit = .6; emit("blocked"); return; }
   G.lives--; G.safe = 1.5; G.hit = 1; G.shake = settings.calm ? 0 : 1; G.slow = .3;
   if (G.lives <= 0) G.mode = "dying";
   emit("hit"); emit("lives");
 }
-function enterWorlds() {
-  const world = WORLDS[G.world + 1];
-  if (!world || G.dist < world.at) return;
-  G.world++; emit("world", world);
-  if (G.lives < MAX_LIVES) { G.lives++; emit("lives"); }   // each new stage gives a life back
-}
+function addLife() { if (G.lives < MAX_LIVES) { G.lives++; emit("lives"); } }

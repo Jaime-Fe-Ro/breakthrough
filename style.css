@@ -6,8 +6,8 @@
   --plate: rgba(9, 13, 14, .78);
   --bone: #f3ecdb;
   --dust: #b9b5a6;
-  --sodium: #ffb23e;   /* phase one, lamps, primary action */
-  --ice: #52e6e0;      /* phase two */
+  --sodium: #ffb23e;   /* lamps, the ship, primary action */
+  --ice: #52e6e0;      /* the key and the door, dev tools */
   --display: "Climate Crisis", "Arial Black", Impact, sans-serif;
   --body: "Overpass", "Highway Gothic", "Segoe UI", system-ui, sans-serif;
   color-scheme: dark;
@@ -30,9 +30,7 @@ body {
   padding-right: max(16px, env(safe-area-inset-right, 0px));
 }
 .plate { background: var(--plate); border-radius: 6px; padding: 8px 12px 6px; }
-.depth { font-weight: 900; font-size: 28px; line-height: 1; font-variant-numeric: tabular-nums; }
-.depth small { font-size: 15px; font-weight: 700; color: var(--dust); margin-left: 3px; }
-.right { display: flex; gap: 8px; align-items: stretch; }
+.right { margin-left: auto; display: flex; gap: 8px; align-items: stretch; }
 .lives { display: flex; gap: 6px; align-items: center; }
 .lives i { width: 13px; height: 13px; border: 2px solid var(--sodium); background: var(--sodium); transition: background .3s, opacity .3s; }
 .lives i.gone { background: transparent; opacity: .4; }
@@ -40,23 +38,15 @@ body {
   pointer-events: auto; width: 44px; height: 44px; border: 0; border-radius: 6px; padding: 0;
   background: var(--plate); color: var(--bone); display: grid; place-items: center; cursor: pointer;
 }
-.toast {
-  position: fixed; left: 0; right: 0; top: 17%; text-align: center; pointer-events: none;
-  font: 400 clamp(22px, 7.4vw, 44px)/1.05 var(--display); font-variation-settings: "YEAR" 1979;
-  padding-inline: 16px; opacity: 0; text-shadow: 0 2px 18px rgba(0,0,0,.75), 0 0 3px rgba(0,0,0,.9);
-}
-.toast.show { animation: toast 2.8s ease both; }
-@keyframes toast {
-  0% { opacity: 0; font-variation-settings: "YEAR" 2050; }
-  22%, 65% { opacity: 1; font-variation-settings: "YEAR" 1979; }
-  100% { opacity: 0; font-variation-settings: "YEAR" 2050; }
-}
+/* The only teaching in a run: a dot sliding in a ring, where the thumb belongs. */
 .hint {
-  position: fixed; left: 50%; transform: translateX(-50%); width: max-content; max-width: calc(100% - 32px);
-  bottom: calc(env(safe-area-inset-bottom, 0px) + 13%); pointer-events: none; text-align: center;
-  font-weight: 800; font-size: 19px; opacity: 0; transition: opacity .25s;
+  position: fixed; right: 9%; bottom: calc(env(safe-area-inset-bottom, 0px) + 12%); width: 104px; height: 104px;
+  border: 2px solid var(--sodium); border-radius: 50%; pointer-events: none; opacity: 0; transition: opacity .5s;
 }
-.hint.show { opacity: 1; }
+.hint.show { opacity: .85; }
+.hint i { position: absolute; inset: 34px; border-radius: 50%; background: var(--sodium); }
+.hint.show i { animation: drift 2.6s ease-in-out infinite; }
+@keyframes drift { 0%, 100% { transform: translateX(-28px); } 50% { transform: translateX(28px); } }
 
 .screen {
   position: fixed; inset: 0; display: flex; flex-direction: column; justify-content: space-between; gap: 20px;
@@ -65,7 +55,7 @@ body {
   padding-left: max(20px, env(safe-area-inset-left, 0px));
   padding-right: max(20px, env(safe-area-inset-right, 0px));
   background: linear-gradient(to bottom, rgba(6,9,10,.5), rgba(6,9,10,0) 34%, rgba(6,9,10,.6) 54%, rgba(6,9,10,.93) 80%);
-  overflow-y: auto; touch-action: pan-y;
+  overflow-y: auto; touch-action: pan-y; text-align: center;
 }
 .screen > * { width: 100%; max-width: 440px; margin-inline: auto; }
 h1, h2 { margin: 0; font: 400 clamp(38px, 14.2vw, 68px)/.98 var(--display); text-shadow: 0 3px 24px rgba(0,0,0,.6); }
@@ -73,8 +63,25 @@ h1 { animation: melt 14s ease-in-out infinite alternate; }
 @keyframes melt { 0%, 20% { font-variation-settings: "YEAR" 1979; } 100% { font-variation-settings: "YEAR" 2030; } }
 h2 { font-size: clamp(30px, 11vw, 54px); font-variation-settings: "YEAR" 1992; }
 .panel { display: grid; gap: 16px; }
-.panel p { margin: 0; max-width: 40ch; text-wrap: pretty; }
+.panel p { margin: 0 auto; max-width: 40ch; text-wrap: balance; }
 .quiet { color: var(--dust); font-size: 14px; }
+/* Start screen: the whole of it starts a run, except the Settings button on top. */
+#home { background: linear-gradient(to bottom, rgba(6,9,10,.45), rgba(6,9,10,0) 40%, rgba(6,9,10,.35) 62%, rgba(6,9,10,.85)); padding-top: calc(env(safe-area-inset-top, 0px) + 16vh); }
+#home .panel { justify-items: center; gap: 28px; }
+.tap {
+  appearance: none; border: 0; padding: 8px 16px; background: none; cursor: pointer; border-radius: 9px;
+  color: var(--bone); font: 900 26px/1.2 var(--body); text-shadow: 0 2px 14px rgba(0,0,0,.8);
+}
+.tap::after { content: ""; position: absolute; inset: 0; }
+.tap span { animation: breathe 3.2s ease-in-out infinite; }
+@keyframes breathe { 50% { opacity: .55; } }
+.tap small { display: block; margin-top: 4px; font-weight: 600; font-size: 15px; font-variant-numeric: tabular-nums; }
+.chip {
+  position: relative; z-index: 1; appearance: none; border: 0; cursor: pointer; min-height: 48px; padding: 3px 26px 0; border-radius: 9px;
+  background: var(--plate); color: var(--bone); font: 800 17px/1 var(--body); box-shadow: inset 0 0 0 2px rgba(243,236,219,.3);
+}
+#options, #next { justify-content: safe center; gap: 28px; padding-top: calc(env(safe-area-inset-top, 0px) + 24px); background: rgba(6,9,10,.82); }
+#options .panel { gap: 22px; }
 .go {
   appearance: none; border: 0; cursor: pointer; min-height: 60px; padding: 14px 18px 11px; border-radius: 9px;
   background: var(--sodium); color: #171005; font: 900 21px/1.1 var(--body);
@@ -84,8 +91,8 @@ h2 { font-size: clamp(30px, 11vw, 54px); font-variation-settings: "YEAR" 1992; }
 .go.second { background: transparent; color: var(--bone); min-height: 52px; font-size: 17px; font-weight: 800; box-shadow: inset 0 0 0 2px var(--dust); }
 fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
 legend { padding: 0; margin-bottom: 7px; font-size: 14px; color: var(--dust); }
-.starts { display: flex; gap: 6px; }
-.starts label { flex: 1 1 auto; position: relative; cursor: pointer; }
+.starts { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.starts label { position: relative; cursor: pointer; }
 .starts input { position: absolute; opacity: 0; inset: 0; }
 .starts span {
   display: block; min-height: 58px; padding: 9px 9px 6px; border-radius: 6px; background: rgba(243,236,219,.1);
@@ -93,11 +100,16 @@ legend { padding: 0; margin-bottom: 7px; font-size: 14px; color: var(--dust); }
 }
 .starts b { display: block; font-weight: 600; color: var(--dust); font-size: 13px; font-variant-numeric: tabular-nums; }
 .starts input:checked + span { background: rgba(255,178,62,.2); box-shadow: inset 0 0 0 2px var(--sodium); }
-.toggles { display: flex; flex-wrap: wrap; gap: 6px 22px; }
+.toggles { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 22px; }
 .toggles label { display: flex; align-items: center; gap: 9px; min-height: 40px; cursor: pointer; font-size: 15px; }
 .toggles input { width: 20px; height: 20px; margin: 0; accent-color: var(--sodium); }
 .score { font-weight: 900; font-size: 60px; line-height: 1; font-variant-numeric: tabular-nums; }
-.score small { font-size: 24px; color: var(--dust); margin-left: 5px; }
+.score small { display: block; margin-top: 4px; font-size: 20px; color: var(--dust); }
+/* What is still to be built */
+.steps { margin: 0; padding: 0; list-style: none; counter-reset: step; display: grid; gap: 8px; text-align: left; }
+.steps li { counter-increment: step; position: relative; padding: 13px 14px 10px 50px; border-radius: 6px; background: rgba(243,236,219,.1); color: var(--dust); }
+.steps li::before { content: counter(step); position: absolute; left: 16px; top: 9px; font-weight: 900; font-size: 24px; line-height: 1.2; color: var(--sodium); }
+.steps b { display: block; font-weight: 800; font-size: 18px; color: var(--bone); }
 /* dev tools */
 .dev-btn { width: auto; padding: 2px 11px 0; font: 800 15px/1 var(--body); }
 .dev-btn[aria-expanded="true"] { background: var(--ice); color: #04201f; }
@@ -118,5 +130,6 @@ legend { padding: 0; margin-bottom: 7px; font-size: 14px; color: var(--dust); }
 .dev output { text-align: right; font-variant-numeric: tabular-nums; }
 .dev .stat { color: var(--dust); font-variant-numeric: tabular-nums; }
 button:focus-visible, input:focus-visible + span, .toggles input:focus-visible { outline: 3px solid var(--ice); outline-offset: 2px; }
-@media (max-height: 620px) { .screen { padding-top: calc(env(safe-area-inset-top, 0px) + 16px); } h1 { font-size: 36px; } }
-@media (prefers-reduced-motion: reduce) { h1 { animation: none; } }
+@media (max-height: 620px) { .screen, #home, #options, #next { padding-top: calc(env(safe-area-inset-top, 0px) + 16px); } h1 { font-size: 36px; } #home .panel { gap: 14px; } }
+.calm h1, .calm .tap span { animation: none; }
+@media (prefers-reduced-motion: reduce) { h1, .tap span { animation: none; } }
