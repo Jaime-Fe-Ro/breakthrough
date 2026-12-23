@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Breakthrough</title>
-<meta name="description" content="Steer through a road tunnel that slowly turns into a psychedelic one, then dissolves into hyperspace. A one-thumb game for phone and computer.">
+<meta name="description" content="Steer through a road tunnel that slowly turns into a psychedelic one, then dissolves into hyperspace. A two-thumb game for phone and computer.">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#0b0f10">
 <meta name="mobile-web-app-capable" content="yes">
@@ -12,14 +12,13 @@
 <meta name="apple-mobile-web-app-title" content="Breakthrough">
 <link rel="manifest" href="app.webmanifest">
 <link rel="apple-touch-icon" href="icons/full-180.png">
-<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="icon" href="icons/icon-192.png" type="image/png">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <canvas id="view" aria-label="Tunnel game view"></canvas>
 
 <div class="hud" id="hud" hidden>
-  <div class="plate depth"><span id="depth">0</span><small>m</small></div>
   <div class="right">
     <div class="plate lives" id="lives" role="img" aria-label="3 hits left"><i></i><i></i><i></i></div>
     <button class="icon-btn dev-btn" id="devBtn" aria-expanded="false" aria-controls="dev" hidden>Dev</button>
@@ -30,35 +29,45 @@
 </div>
 <section class="dev" id="dev" aria-label="Dev tools" hidden>
   <div class="row"><button id="devPrev">Previous stage</button><button id="devNext">Next stage</button></div>
-  <label class="slide">Depth <input type="range" id="devDepth" min="0" max="4000" step="10"><output id="devDepthOut"></output></label>
+  <label class="slide">Depth <input type="range" id="devDepth" min="0" step="10"><output id="devDepthOut"></output></label>
   <div class="row" id="devSpeed" role="group" aria-label="Game speed">
     <button data-speed="0">Freeze</button><button data-speed="0.5">Half</button><button data-speed="1">Normal</button><button data-speed="2">Double</button>
   </div>
   <div class="row"><button id="devSafe">No damage</button><button id="devAuto">Autopilot</button><button id="devClear">No barriers</button></div>
+  <label class="slide">Walls <select id="devEffect"><option value="">This run's own mix</option></select></label>
   <label class="slide">Steering <input type="range" id="devSens" min="0.5" max="2" step="0.05"><output id="devSensOut"></output></label>
   <div class="stat" id="devStat"></div>
+  <div class="row"><button id="devHide">Hide dev tools (pause to bring back)</button></div>
 </section>
-<div class="toast" id="toast" aria-live="polite"></div>
-<div class="hint plate" id="hint"></div>
+<div class="hint left" id="turnHint" aria-hidden="true"><i></i></div>
+<div class="hint" id="steerHint" aria-hidden="true"><i></i></div>
 
 <main class="screen" id="home">
   <h1>Break<br>through</h1>
   <div class="panel">
-    <p><span id="how">Drag anywhere to steer through the gaps.</span> Three hits end the run. The deeper you get, the less the tunnel stays a tunnel.</p>
+    <button class="tap" id="play"><span id="tapWord">Tap to start</span><small id="startLine" hidden></small></button>
+    <button class="chip" id="openSettings">Settings</button>
+    <p class="quiet">Fast motion and high-contrast patterns. Skip it if you are sensitive to flashing images.</p>
+  </div>
+</main>
+
+<div class="screen" id="options" hidden>
+  <h2>Settings</h2>
+  <div class="panel">
     <fieldset>
       <legend>Start at</legend>
       <div class="starts" id="starts"></div>
     </fieldset>
-    <button class="go" id="play">Enter the tunnel</button>
-    <button class="go second" id="install" hidden>Install as an app</button>
     <div class="toggles">
       <label><input type="checkbox" id="sound" checked> Sound</label>
       <label><input type="checkbox" id="calm"> Calmer visuals</label>
       <label><input type="checkbox" id="devOn"> Dev tools</label>
     </div>
-    <p class="quiet">Contains fast motion and shifting, high-contrast patterns. Skip it if you are sensitive to flashing images.</p>
+    <p><span id="how">Your right thumb steers. Later, your left thumb turns the barriers through the fourth dimension until a gap opens.</span> Three hits end the run.</p>
+    <button class="go" id="closeSettings">Done</button>
+    <button class="go second" id="install" hidden>Install as an app</button>
   </div>
-</main>
+</div>
 
 <div class="screen" id="over" hidden>
   <h2 id="overTitle">Run over</h2>
@@ -75,6 +84,9 @@
   <div class="panel">
     <button class="go" id="resume">Keep going</button>
     <button class="go second" id="quit">End run</button>
+    <div class="toggles" id="devShowRow" hidden>
+      <label><input type="checkbox" id="devShow" checked> Dev tools on screen</label>
+    </div>
   </div>
 </div>
 

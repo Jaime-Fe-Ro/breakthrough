@@ -4,9 +4,9 @@
 const CACHE = "breakthrough";
 const PATIENCE = 2500;   // ms to wait for a weak signal before opening the saved copy
 const FILES = [
-  "./", "style.css", "app.webmanifest", "icon.svg",
+  "./", "style.css", "app.webmanifest",
   "js/main.js", "js/config.js", "js/dev.js", "js/game.js", "js/input.js", "js/render.js", "js/settings.js",
-  "js/shapes.js", "js/sound.js", "js/ui.js", "js/util.js", "js/shaders/scene.js", "js/shaders/post.js",
+  "js/shapes.js", "js/sound.js", "js/trip.js", "js/ui.js", "js/util.js", "js/shaders/scene.js", "js/shaders/post.js",
   "fonts/climate-crisis.woff2", "fonts/overpass.woff2",
   "icons/icon-192.png", "icons/icon-512.png", "icons/full-180.png",
 ];

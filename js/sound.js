@@ -1,6 +1,6 @@
 /* Music and effects, all synthesised. The mix opens up as the trip deepens. */
 import { clamp, pick } from "./util.js";
-import { hyperAt, tripAt } from "./config.js";
+import { BREAK, hyperAt, reachAt, riseAt } from "./config.js";
 import { G, isLive, on } from "./game.js";
 import { settings } from "./settings.js";
 
@@ -8,7 +8,7 @@ const ROOT = 36.71;                          // D1
 const SCALE = [0, 1, 4, 5, 7, 8, 11];        // double harmonic
 const hz = i => ROOT*Math.pow(2, (SCALE[((i%7) + 7)%7] + 12*Math.floor(i/7))/12);
 
-let ac, out, echo, filter;
+let ac, out, echo, filter, fold;
 let nextBeat = 0, beat = 0;
 
 /* Browsers only allow sound from a tap or key press, which is where runs start and resume. */
@@ -33,6 +33,10 @@ function wake() {
     o.type = "sawtooth"; o.frequency.value = ROOT*multiple; o.detune.value = detune;
     o.connect(filter); o.start();
   }
+  /* The 4th dimension: two voices that bend with the left thumb and fall into tune when the way opens. */
+  const gain = ac.createGain(), send = ac.createGain(); gain.gain.value = 0; send.gain.value = .6;
+  gain.connect(out); gain.connect(send).connect(echo);
+  fold = { gain, voices: [0, 1].map(() => { const o = ac.createOscillator(); o.type = "sine"; o.connect(gain); o.start(); return o; }) };
   nextBeat = ac.currentTime + .1; ac.resume();
 }
 
@@ -69,22 +73,26 @@ function playBeat(t, trip, hyper) {
 /* Called every frame: follows the game and schedules the next few beats. */
 export function updateSound() {
   if (!ac) return;
-  const audible = settings.sound && isLive(), t = ac.currentTime, trip = tripAt(G.dist), hyper = hyperAt(G.dist);
+  const audible = settings.sound && isLive(), t = ac.currentTime, trip = riseAt(G.dist), hyper = hyperAt(G.dist);
   out.gain.setTargetAtTime(audible ? .75 : 0, t, audible ? .15 : .35);
   filter.frequency.setTargetAtTime((150 + 700*trip + 500*hyper*(1 + Math.sin(G.clock*.7)))*(.35 + .65*G.slow), t, .1);
+  const reach = reachAt(G.dist), base = ROOT*8*Math.pow(2, Math.min(1, Math.hypot(G.u, G.v))*.5833);   // up to a fifth
+  fold.gain.gain.setTargetAtTime(audible ? Math.min(1, reach*3)*(.012 + .05*clamp(G.turnSpeed/2, 0, 1)) : 0, t, .12);
+  fold.voices[0].frequency.setTargetAtTime(base, t, .05);
+  fold.voices[1].frequency.setTargetAtTime(base*(1.5 + .07*(1 - G.heat)), t, .05);
   if (!audible) { nextBeat = t + .1; return; }
   if (nextBeat < t) nextBeat = t + .02;
   while (nextBeat < t + .12) {
     playBeat(nextBeat, trip, hyper);
     beat++;
-    nextBeat += 60/(92 + 40*clamp(G.dist/2600, 0, 1))/4;
+    nextBeat += 60/(92 + 40*clamp(G.dist/(BREAK[1] + 1500), 0, 1))/4;
   }
 }
 
 /* Effects */
 const effect = (name, fn) => on(name, data => { if (ac && settings.sound && ac.state === "running") fn(ac.currentTime, data); });
 effect("pass", (t, close) => { hiss(t, .22, .2, 900, 260); if (close) note(hz(30), t, .35, .12, { wet: .8 }); });
-effect("phase", (t, p) => { if (G.mode === "play") note(p ? 220 : 660, t, .22, .16, { type: "sine", wet: .7, slideTo: p ? 660 : 220 }); });
+effect("align", t => note(hz(35), t, .5, .07, { type: "sine", wet: .9 }));
 effect("hit", t => { hiss(t, .7, .8, 1800, 90); note(150, t, .6, .6, { type: "square", wet: .3, slideTo: 30 }); });
 effect("world", (t, world) => { if (!world.jumped) [14, 16, 18, 21, 25].forEach((n, i) => note(hz(n), t + i*.09, 1.4, .1, { wet: .8 })); });
 

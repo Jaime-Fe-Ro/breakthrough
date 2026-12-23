@@ -1,29 +1,26 @@
-/* Touch, mouse and keyboard. Drag anywhere to steer; a short tap, a second finger or space phases. */
+/* Touch, mouse and keyboard. The right thumb steers and the left one turns through the 4th dimension.
+   With a mouse, the left button steers and the right one turns; arrow keys steer and WASD turns. */
 import { $ } from "./util.js";
-import { G, on, pauseRun, resumeRun, steer, tap } from "./game.js";
+import { G, on, pauseRun, resumeRun, steer, turn } from "./game.js";
 
 const view = $("view"), keys = new Set();
-let finger = null;   // the one that steers: { id, x, y, since, travelled }
+const fingers = new Map();   // pointer id -> { x, y, move }, where move is steer or turn
 
 view.addEventListener("pointerdown", e => {
   if (G.mode !== "play") return;
   e.preventDefault();
   try { view.setPointerCapture(e.pointerId); } catch {}
-  if (finger) { tap(); return; }
-  finger = { id: e.pointerId, x: e.clientX, y: e.clientY, since: performance.now(), travelled: 0 };
+  const left = e.pointerType === "mouse" ? e.button === 2 : e.clientX < innerWidth/2;
+  fingers.set(e.pointerId, { x: e.clientX, y: e.clientY, move: left ? turn : steer });
 });
 view.addEventListener("pointermove", e => {
-  if (e.pointerId !== finger?.id) return;
+  const finger = fingers.get(e.pointerId);
+  if (!finger) return;
   const width = Math.min(innerWidth, innerHeight*.72), dx = e.clientX - finger.x, dy = e.clientY - finger.y;
-  finger.x = e.clientX; finger.y = e.clientY; finger.travelled += Math.hypot(dx, dy);
-  if (G.mode === "play") steer(dx/width, dy/width);
+  finger.x = e.clientX; finger.y = e.clientY;
+  if (G.mode === "play") finger.move(dx/width, dy/width);
 });
-function lift(e) {
-  if (e.pointerId !== finger?.id) return;
-  const { since, travelled } = finger;
-  finger = null;
-  if (e.type === "pointerup" && travelled < 12 && performance.now() - since < 240) tap();
-}
+const lift = e => fingers.delete(e.pointerId);
 view.addEventListener("pointerup", lift);
 view.addEventListener("pointercancel", lift);
 
@@ -33,15 +30,16 @@ document.addEventListener("touchmove", e => { if (!e.target.closest?.(".screen, 
 
 function readKeys() {
   const held = (...names) => names.some(k => keys.has(k));
-  G.keyX = held("arrowright", "d") - held("arrowleft", "a");
-  G.keyY = held("arrowdown", "s") - held("arrowup", "w");
+  G.keyX = held("arrowright") - held("arrowleft");
+  G.keyY = held("arrowdown") - held("arrowup");
+  G.keyU = held("d") - held("a");
+  G.keyV = held("s") - held("w");
 }
-function releaseAll() { finger = null; keys.clear(); readKeys(); }
+function releaseAll() { fingers.clear(); keys.clear(); readKeys(); }
 addEventListener("keydown", e => {
   const key = e.key.toLowerCase();
   if (key === "escape" || key === "p") { G.mode === "paused" ? resumeRun() : pauseRun(); return; }
   if (G.mode !== "play" || e.target.closest?.(".dev")) return;
-  if (key === " ") { e.preventDefault(); if (!e.repeat) tap(); }
   if (key.startsWith("arrow")) e.preventDefault();
   keys.add(key); readKeys();
 });

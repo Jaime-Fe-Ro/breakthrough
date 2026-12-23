@@ -4,13 +4,22 @@
 
 ## Rules that are easy to break
 
-- **Shapes live in two places.** `shape()` in `js/shaders/scene.js` draws a barrier and
-  `shapeSD()` in `js/shapes.js` decides hits. Change both the same way, type numbers included.
+- **Barriers live in two places.** `shape()` and `slab()` in `js/shaders/scene.js` draw them;
+  `shapeSD()` and `fields()` in `js/shapes.js` decide hits. Change both the same way, type
+  numbers included.
+- **A half-turn must invert.** Barriers stay a plain sum weighted by the direction `n`, with no
+  extra constant, so `-n` swaps wall and gap exactly.
+- **No words during a run.** Teach with shapes, light, sound and vibration.
+- **The come-up stays slow.** First-wave wall effects must be barely noticeable. `EFFECTS` in
+  `js/trip.js` sets the shader's effect names and order.
+- **The ship's second cube goes from inside to out, once.** `outAt()` in `js/config.js` sets it. Around
+  halfway it stays nearly level with the first, so the ship looks like one normal cube. In
+  hyperspace the ship turns only with the left thumb, never by itself.
 - **Shared numbers.** `EYE` in `js/config.js` equals `SHIP_Z` in the scene shader, and
   `THICK` there is `.5` in shader units. `MAX_SEEN` in `js/render.js` matches the shader's
   array sizes and its barrier loop.
-- **Barriers must stay passable.** `makeShape()` only returns shapes with room for the ship,
-  and in hyperspace at least one slice is open. The check script proves it with the autopilot.
+- **Barriers must stay passable.** `makePlain()` and `findSolid()` only return barriers with
+  room for the ship at some turn the thumb can reach. The check script proves it with the autopilot.
 - **Barriers must stay readable.** Keep them dark with a bright rim against the patterns, and
   readable about a second before contact. Look at `--shots` after visual changes.
 - **New files go in `FILES` in `sw.js`,** or the game will not work offline.

@@ -25,7 +25,7 @@ function frame(now) {
 }
 
 const buzz = pattern => { try { navigator.vibrate?.(pattern); } catch {} };
-on("tap", () => buzz(8));
+on("align", () => buzz(8));
 on("pass", close => { if (close) buzz(5); });
 on("blocked", () => buzz(20));
 on("hit", () => buzz([40, 30, 70]));
@@ -34,7 +34,7 @@ if (gl) {
   $("view").addEventListener("webglcontextlost", e => { e.preventDefault(); pauseRun(); });
   $("view").addEventListener("webglcontextrestored", setupGL);
   setupGL();
-  startDemo(438);
+  startDemo();
   requestAnimationFrame(now => { last = now; frame(now); });
 } else {
   $("home").hidden = true; $("nogl").hidden = false;

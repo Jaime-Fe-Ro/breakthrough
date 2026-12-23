@@ -4,18 +4,10 @@ import { BREAK, STARTS, WORLDS } from "./config.js";
 import { G, endRun, isLive, on, pauseRun, resumeRun, startRun } from "./game.js";
 import { best, onComputer, save, saveBest, settings } from "./settings.js";
 
-const HINTS = onComputer
-  ? { steer: "Arrow keys, WASD or drag to steer", phase: "No gap in this slice. Press space to phase" }
-  : { steer: "Drag anywhere to steer", phase: "No gap in this slice. Tap to phase" };
-
 /* Shows one of the menus, or none during a run. */
 function show(id) {
-  for (const s of ["home", "over", "paused"]) $(s).hidden = s !== id;
+  for (const s of ["home", "options", "over", "paused"]) $(s).hidden = s !== id;
   $("hud").hidden = !isLive();
-}
-function toast(text) {
-  const t = $("toast");
-  t.textContent = text; t.classList.remove("show"); void t.offsetWidth; t.classList.add("show");
 }
 function drawLives() {
   [...$("lives").children].forEach((el, i) => el.classList.toggle("gone", i >= G.lives));
@@ -27,13 +19,18 @@ function drawStarts() {
       <input type="radio" name="start" id="start-${id}" value="${id}" ${id === settings.start ? "checked" : ""}>
       <span>${name}<b>${best[id] ? `Best ${best[id]} m` : `From ${at} m`}</b></span>
     </label>`).join("");
+  drawStartLine();
 }
-/* Called every frame. */
+const chosen = () => STARTS.find(s => s.id === settings.start) || STARTS[0];
+/* Under "Tap to start": where the run begins and the best from there. Empty for someone new. */
+function drawStartLine() {
+  const { id, name, at } = chosen();
+  $("startLine").hidden = !at && !best[id];
+  $("startLine").textContent = best[id] ? `${name}, best ${best[id]} m` : `${name}, from ${at} m`;
+}
+/* Called every frame. A run has no words: a moving ring shows which thumb to use. */
 export function updateHud() {
-  if (!isLive()) return;
-  $("depth").textContent = Math.floor(G.dist);
-  $("hint").classList.toggle("show", !!G.hint);
-  if (G.hint) $("hint").textContent = HINTS[G.hint];
+  for (const name of ["steer", "turn"]) $(name + "Hint").classList.toggle("show", isLive() && G.hint === name);
 }
 
 function showResult({ depth, close, cheat }) {
@@ -44,35 +41,44 @@ function showResult({ depth, close, cheat }) {
     close === 1 ? "1 close call." : `${close} close calls.`,
   ];
   const goal = WORLDS.find(w => w.at > depth);
-  if (goal && goal.at - depth < 260) parts.push(`${goal.name.replace("\u00ad", "")} was ${goal.at - depth} m away.`);
+  if (goal && goal.at - depth < 260) parts.push(`${goal.name} was ${goal.at - depth} m away.`);
   $("overTitle").textContent = record && before ? "New best" : depth >= BREAK[1] ? "Back to Earth" : "Run over";
   $("overDepth").textContent = depth;
   $("overLine").textContent = cheat ? "Dev tools changed this run, so it doesn't count towards your best." : parts.join(" ");
-  $("toast").classList.remove("show"); $("hint").classList.remove("show");
   drawStarts(); show("over");
 }
 
-on("start", () => { drawLives(); show(null); toast(WORLDS[G.world].name); });
+on("start", () => { drawLives(); show(null); });
 on("pause", () => show("paused"));
 on("resume", () => show(null));
 on("over", showResult);
 on("lives", drawLives);
-on("world", world => toast(world.name));
 
-const play = () => startRun((STARTS.find(s => s.id === settings.start) || STARTS[0]).at);
+const play = () => startRun(chosen().at);
 $("play").onclick = $("again").onclick = play;
-$("toHome").onclick = () => { G.mode = "home"; show("home"); };
+const openSettings = () => { show("options"); $("options").scrollTop = 0; $("closeSettings").focus({ preventScroll: true }); };
+const closeSettings = () => { show("home"); $("openSettings").focus(); };
+$("openSettings").onclick = openSettings;
+$("closeSettings").onclick = closeSettings;
+$("toHome").onclick = () => { G.mode = "home"; openSettings(); };
+addEventListener("keydown", e => {
+  if (e.key === "Escape" && !$("options").hidden) closeSettings();
+  else if ((e.key === "Enter" || e.key === " ") && !e.repeat && !$("home").hidden && !e.target.closest?.("button")) { e.preventDefault(); play(); }
+});
 $("pause").onclick = pauseRun;
 $("resume").onclick = resumeRun;
 $("quit").onclick = endRun;
 document.addEventListener("visibilitychange", () => { if (document.hidden) pauseRun(); });
 
-$("starts").addEventListener("change", e => save("start", e.target.value));
+$("starts").addEventListener("change", e => { save("start", e.target.value); drawStartLine(); });
+function drawCalm() { document.body.classList.toggle("calm", settings.calm); }
 for (const key of ["sound", "calm"]) {
   $(key).checked = settings[key];
-  $(key).onchange = e => save(key, e.target.checked);
+  $(key).onchange = e => { save(key, e.target.checked); drawCalm(); };
 }
-if (onComputer) $("how").textContent = "Steer through the gaps with the arrow keys, WASD or a mouse drag. Space or a click phases, P pauses.";
+drawCalm();
+if (onComputer) $("tapWord").textContent = "Click to start";
+if (onComputer) $("how").textContent = "Arrow keys steer. Later, WASD turns the barriers through the fourth dimension until a gap opens. A mouse works too: drag with the left or right button. P pauses.";
 drawStarts();
 
 /* Installing as an app, where the browser offers it. */
