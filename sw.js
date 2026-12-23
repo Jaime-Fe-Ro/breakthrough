@@ -5,12 +5,8 @@ const CACHE = "breakthrough";
 const PATIENCE = 2500;   // ms to wait for a weak signal before opening the saved copy
 const FILES = [
   "./", "style.css", "app.webmanifest",
-  "js/main.js", "js/config.js", "js/dev.js", "js/game.js", "js/input.js", "js/render.js", "js/settings.js",
-  "js/shapes.js", "js/sound.js", "js/things.js", "js/ui.js", "js/util.js",
-  "js/sections/index.js", "js/sections/road.js", "js/sections/walls.js", "js/sections/takeoff.js", "js/sections/comeup.js", "js/sections/next.js",
-  "js/shaders/common.js", "js/shaders/tunnel.js", "js/shaders/block.js", "js/shaders/barrier.js", "js/shaders/glow.js", "js/shaders/ship.js", "js/shaders/post.js",
-  "fonts/climate-crisis.woff2", "fonts/overpass.woff2",
-  "icons/icon-192.png", "icons/icon-512.png", "icons/full-180.png",
+  "js/main.js", "js/game.js", "js/levels.js", "js/world.js", "js/view.js", "js/shapes.js", "js/input.js", "js/sound.js", "js/settings.js",
+  "icons/icon-180.png", "icons/icon-192.png", "icons/icon-512.png",
 ];
 
 const wait = ms => new Promise(done => setTimeout(done, ms));

@@ -3,104 +3,58 @@
 <head>
 <meta charset="utf-8">
 <title>Breakthrough</title>
-<meta name="description" content="Drive a road tunnel, climb its walls, then take off through the middle. A one-finger game for phone and computer.">
+<meta name="description" content="Start as a dot. Collect corners and grow from a line to a tesseract. A one-thumb game for phone and computer.">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-<meta name="theme-color" content="#0b0f10">
+<meta name="theme-color" content="#000000">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Breakthrough">
 <link rel="manifest" href="app.webmanifest">
-<link rel="apple-touch-icon" href="icons/full-180.png">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
 <link rel="icon" href="icons/icon-192.png" type="image/png">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<canvas id="view" aria-label="Tunnel game view"></canvas>
-
-<div class="hud" id="hud" hidden>
-  <div class="right">
-    <div class="plate lives" id="lives" role="img" aria-label="3 hits left"><i></i><i></i><i></i></div>
-    <button class="icon-btn dev-btn" id="devBtn" aria-expanded="false" aria-controls="dev" hidden>Dev</button>
-    <button class="icon-btn" id="pause" aria-label="Pause">
-      <svg width="16" height="18" viewBox="0 0 16 18" aria-hidden="true"><path fill="currentColor" d="M1 0h5v18H1zM10 0h5v18h-5z"/></svg>
-    </button>
-  </div>
-</div>
-<section class="dev" id="dev" aria-label="Dev tools" hidden>
-  <div class="row"><button id="devPrev">Previous section</button><button id="devNext">Next section</button></div>
-  <label class="slide">Minute <input type="range" id="devMinute" min="0" step="0.05"><output id="devMinuteOut"></output></label>
-  <div class="row" id="devSpeed" role="group" aria-label="Game speed">
-    <button data-speed="0">Freeze</button><button data-speed="0.5">Half</button><button data-speed="1">Normal</button><button data-speed="2">Double</button>
-  </div>
-  <div class="row"><button id="devSafe">No damage</button><button id="devAuto">Autopilot</button><button id="devClear">Empty tunnel</button></div>
-  <label class="slide">Steering <input type="range" id="devSens" min="0.5" max="2" step="0.05"><output id="devSensOut"></output></label>
-  <div class="stat" id="devStat"></div>
-  <div class="row"><button id="devHide">Hide dev tools (pause to bring back)</button></div>
-</section>
-<div class="hint" id="steerHint" aria-hidden="true"><i></i></div>
+<canvas id="view" aria-label="Game view"></canvas>
+<button id="pause" aria-label="Pause" hidden><i></i><i></i></button>
 
 <main class="screen" id="home">
   <h1>Break<br>through</h1>
   <div class="panel">
-    <button class="tap" id="play"><span id="tapWord">Tap to start</span><small id="startLine" hidden></small></button>
-    <button class="chip" id="openSettings">Settings</button>
-    <p class="quiet">Fast motion and high-contrast patterns. Skip it if you are sensitive to flashing images.</p>
+    <button class="go" id="play">Tap to start</button>
+    <div class="starts" id="starts" role="group" aria-label="Start in"></div>
+    <div class="toggles">
+      <label><input type="checkbox" id="sound"> Sound</label>
+      <label><input type="checkbox" id="calm"> Calmer visuals</label>
+    </div>
+    <p id="best"></p>
+    <p class="quiet">Fast motion and high-contrast patterns.</p>
   </div>
 </main>
-
-<div class="screen" id="options" hidden>
-  <h2>Settings</h2>
-  <div class="panel">
-    <fieldset>
-      <legend>Start at</legend>
-      <div class="starts" id="starts"></div>
-    </fieldset>
-    <div class="toggles">
-      <label><input type="checkbox" id="sound" checked> Sound</label>
-      <label><input type="checkbox" id="calm"> Calmer visuals</label>
-      <label><input type="checkbox" id="devOn"> Dev tools</label>
-    </div>
-    <p><span id="how">Drag anywhere to steer.</span> Three hits end the run. Ten lights give one back.</p>
-    <button class="go" id="closeSettings">Done</button>
-    <button class="go second" id="openNext">What comes next</button>
-    <button class="go second" id="install" hidden>Install as an app</button>
-  </div>
-</div>
-
-<div class="screen" id="over" hidden>
-  <h2 id="overTitle">Run over</h2>
-  <div class="panel">
-    <div class="score"><span id="overTime">0:00</span><small id="overSection"></small></div>
-    <p id="overLine"></p>
-    <button class="go" id="again">Go again</button>
-    <button class="go second" id="toHome">Change start point</button>
-  </div>
-</div>
-
-<div class="screen" id="next" hidden>
-  <h2 id="nextTitle"></h2>
-  <div class="panel">
-    <p id="nextLine"></p>
-    <ol class="steps" id="nextSteps"></ol>
-    <button class="go" id="closeNext">Done</button>
-  </div>
-</div>
 
 <div class="screen" id="paused" hidden>
   <h2>Paused</h2>
   <div class="panel">
     <button class="go" id="resume">Keep going</button>
-    <button class="go second" id="quit">End run</button>
-    <div class="toggles" id="devShowRow" hidden>
-      <label><input type="checkbox" id="devShow" checked> Dev tools on screen</label>
-    </div>
+    <button id="quit">End run</button>
   </div>
 </div>
 
-<div class="screen" id="nogl" hidden>
-  <h2>Can't draw the tunnel</h2>
-  <p>This game needs WebGL 2. Update your browser, or open this page in Chrome or Safari.</p>
+<div class="screen" id="over" hidden>
+  <h2>Run over</h2>
+  <div class="panel">
+    <button class="go" id="again">Go again</button>
+    <button id="overHome">Menu</button>
+  </div>
+</div>
+
+<div class="screen" id="won" hidden>
+  <h2 id="wonTime"></h2>
+  <div class="panel">
+    <button class="go" id="faster">Again, faster</button>
+    <button id="wonHome">Menu</button>
+  </div>
 </div>
 
 <script type="module" src="js/main.js"></script>
