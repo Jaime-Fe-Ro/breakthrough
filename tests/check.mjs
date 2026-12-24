@@ -53,8 +53,8 @@ socket.onmessage = ({ data }) => {
 const send = (method, params = {}) => new Promise(done => { waiting.set(++lastId, done); socket.send(JSON.stringify({ id: lastId, method, params })); });
 async function run(code) {   // runs inside the page, with the game's modules at hand
   const expression = `(async () => {
-    const [{ G, jump, startRun, steer, step }, { dev }, { draw, gl, program }, { DEMO, ROAD }, { shapeSD }, { BUILT, END }, { SHAPE }, { FULL_SCREEN }] =
-      await Promise.all(["game", "settings", "render", "config", "shapes", "sections/index", "shaders/barrier", "shaders/common"].map(f => import("${url}js/" + f + ".js")));
+    const [{ G, jump, startRun, steer, step }, { dev }, { draw, gl, program }, { DEMO, END, FULL, ROAD, SIDES, TAKEOFF, WALLS, fallAt }, { arc }, { shapeSD }, { BUILT }, { SHAPE }, { FULL_SCREEN }] =
+      await Promise.all(["game", "settings", "render", "config", "flight", "shapes", "sections/index", "shaders/barrier", "shaders/common"].map(f => import("${url}js/" + f + ".js")));
     const el = id => document.getElementById(id), tick = .0125;
     ${code} })()`;
   const r = await send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true, userGesture: true });
@@ -86,16 +86,19 @@ check(opened && await run(`return G.mode === "play" && G.section.id === "road"`)
 const flown = await run(`
   dev.auto = true;
   const runs = [];
-  for (let i = 0; i < 8; i++) {
-    startRun(0); let time = 0, lives = 3, seen = new Set();
-    while (G.mode === "play" && time < 900) { step(tick); time += tick; if (G.mode === "play") { lives = Math.min(lives, G.lives); seen.add(G.section.id); } }
-    runs.push({ time: Math.round(time), lives, seen: [...seen].join(), ended: !el("next").hidden });
+  for (let i = 0; i < 12; i++) {
+    startRun(0); let time = 0, lives = 3, full = 0, offered = 0, seen = new Set(), counted = new Set();
+    while (G.mode === "play" && time < 900) { step(tick); time += tick; if (G.mode !== "play") break;
+      lives = Math.min(lives, G.lives); seen.add(G.section.id); if (!full && G.lights >= FULL) full = G.minute;
+      for (const t of G.things) if (t.kind === "light") counted.add(t); }
+    runs.push({ time: Math.round(time), lives, full: +full.toFixed(1), offered: counted.size, seen: [...seen].join(), ended: !el("next").hidden });
   }
   dev.auto = false;
   return runs;`);
-check(flown.every(r => r.lives === 3), "autopilot plays 8 whole runs unhurt, so there is always a way through: " + flown.map(r => `${r.lives} lives`).join(", "));
+check(flown.every(r => r.lives === 3), "autopilot plays 12 whole runs unhurt, so there is always a way through: " + flown.map(r => r.lives).join(", ") + " lives");
 check(flown.every(r => r.seen === "road,walls,takeoff,comeup" && r.ended), "a run goes through every section, then shows what comes next");
-check(flown.every(r => r.time > 590 && r.time < 660), `that takes about ten minutes (${flown.map(r => r.time).join(", ")} s)`);
+check(flown.every(r => r.time > 410 && r.time < 450), `that takes about seven minutes (${flown.map(r => r.time).join(", ")} s)`);
+check(flown.every(r => r.full > 0 && r.full < 4.5 && r.offered < 40), `the square can be filled in time (at minute ${flown.map(r => r.full).join(", ")}; ${flown.map(r => r.offered).join(", ")} lights)`);
 check(await run(`const steps = el("nextSteps").children.length; el("closeNext").click(); el("openSettings").click(); el("openNext").click(); const same = el("nextSteps").children.length;
   el("closeNext").click(); return steps > 0 && steps === same && !el("home").hidden;`), "what comes next also opens from Settings");
 
@@ -105,26 +108,45 @@ const push = (minute, x, y, seconds = 4) => run(`dev.clear = true; startRun(${mi
   dev.clear = false; return { x: G.x, y: G.y, r: Math.hypot(G.x, G.y), high, tall: G.tall };`);
 const road = await push(1, 1, -1);
 check(Math.abs(road.high - await run(`return ROAD`)) < .01 && road.r > .9 && road.tall === 0, "on the road the ship is a flat square that only moves side to side");
-const heights = []; for (const m of [2, 3.2, 4.2, 5.2]) heights.push(await push(m, 1, -1));
+const heights = []; for (const m of [1.5, 2.2, 2.8, 3.4]) heights.push(await push(m, 1, -1));
 check(heights.every((h, i) => !i || h.high > heights[i - 1].high + .2 && h.tall > heights[i - 1].tall), `it can climb higher and higher, and grows taller as it does (${heights.map(h => `${h.high.toFixed(1)} rad, ${h.tall.toFixed(2)}`).join("; ")})`);
-check(await run(`dev.clear = true; startRun(6); let turned = 0, last = 0;
+check(await run(`dev.clear = true; startRun(3.8); let turned = 0, last = 0;
   for (let t = 0; t < 8; t += tick) { steer(Math.cos(G.a)*tick, -Math.sin(G.a)*tick); step(tick); turned += Math.atan2(Math.sin(G.a - last), Math.cos(G.a - last)); last = G.a; }
-  dev.clear = false; return turned > 6.5 && Math.hypot(G.x, G.y) > .8;`), "by the sixth minute it can go all the way round");
-const wall = await push(6.5, 0, -.1), air = await push(7.2, 0, -.1);
-check(wall.r > .85 && air.r < .3 && air.tall === 1, "only after takeoff can the cube reach the middle");
+  dev.clear = false; return turned > 6.5 && Math.hypot(G.x, G.y) > .8;`), "before takeoff it can go all the way round");
+const wall = await push(4.2, 0, -.1), air = await push(4.7, 0, 0);
+check(wall.r > .85 && air.r < .3 && air.tall > .99, "only after takeoff can the cube stay in the middle");
+
+const jumps = await run(`dev.auto = true; const list = []; let start = 0, was = false;
+  for (let i = 0; i < 4; i++) { startRun(WALLS); was = false; let time = 0; while (G.mode === "play" && !G.flying && time < 300) { step(tick); time += tick;
+    if (G.air !== was) { if (G.air) start = time; else list.push([G.minute, time - start]); was = G.air; } } }
+  dev.auto = false; const mean = (a, b) => { const l = list.filter(j => j[0] > a && j[0] < b).map(j => j[1]); return l.reduce((x, y) => x + y, 0)/l.length; };
+  return { count: list.length/4, early: mean(2, 2.75), middle: mean(2.75, 3.6), late: mean(3.9, 4.5), sides: arc(1, 1).land };`);
+check(jumps.count > 8 && jumps.early > .7 && jumps.late > jumps.middle*1.4, `ramps throw it up and it falls back, slower each time (${jumps.count} jumps, ${jumps.early.toFixed(1)} s, ${jumps.middle.toFixed(1)} s, then ${jumps.late.toFixed(1)} s in the air)`);
+const round = await run(`dev.auto = dev.safe = true; const early = [], late = [];
+  for (let i = 0; i < 8; i++) { startRun(WALLS); let ramp = null;
+    while (G.mode === "play" && G.minute < 4.3) {
+      for (const t of G.things) if (t.kind === "ramp" && t.way && !t.round) { t.round = true; t.way = { a: t.a ? 0 : .85 }; }
+      const last = G.things.find(t => t.round && t.state === 2 && !t.counted);
+      if (last) { last.counted = true; ramp = { hit: false }; (G.minute < SIDES ? early : G.minute > 3.6 ? late : []).push(ramp); }
+      const before = G.safe; step(tick); if (G.safe > before && ramp) ramp.hit = true; } }
+  dev.auto = dev.safe = false; const free = l => l.filter(r => !r.hit).length/l.length; return { early: free(early), late: free(late), count: early.length };`);
+check(round.early > .5 && round.late < .1, `most early ramps can be driven round, and later ones cannot (${Math.round(round.early*100)}% of ${round.count} free, then ${Math.round(round.late*100)}%)`);
 const low = await run(`const lasted = [];
-  for (let i = 0; i < 5; i++) { startRun(3.7); while (G.mode === "play" && G.minute < 6) { const n = G.things.find(t => t.way && t.z > G.dist - .4), a = Math.max(-ROAD, Math.min(ROAD, n?.way.a ?? 0)); G.tx = Math.sin(a); G.ty = -Math.cos(a); step(tick); } lasted.push(G.mode === "play" ? 999 : Math.round((G.minute - 3.7)*60)); }
+  for (let i = 0; i < 5; i++) { startRun(3); while (G.mode === "play" && G.minute < 4.4) { const n = G.things.find(t => t.way && t.z > G.dist - .4), a = Math.max(-ROAD, Math.min(ROAD, n?.way.a ?? 0)); if (!G.air) { G.tx = Math.sin(a); G.ty = -Math.cos(a); } step(tick); } lasted.push(G.mode === "play" ? 999 : Math.round((G.minute - 3)*60)); }
   return lasted;`);
 check(low.every(s => s < 60), `staying on the road in the walls section does not last (${low.join(", ")} s)`);
-check(await run(`dev.auto = true; startRun(7.9);
-  for (let t = 0; t < 60; t += tick) { G.things = G.things.filter(t => t.kind !== "key"); step(tick); }
-  const waited = G.section.id === "takeoff" && !G.things.some(t => t.kind === "door");
-  let door = false; for (let t = 0; t < 60 && G.section.id === "takeoff"; t += tick) { step(tick); door ||= G.things.some(t => t.kind === "door"); }
-  dev.auto = false; return waited && door && G.section.id === "comeup" && !G.key;`), "without the key takeoff goes on; with it, the door comes and opens the next section");
+check(await run(`dev.auto = true; startRun(.9); let offered = 0, last = null;
+  for (let t = 0; t < 110; t += tick) { const tab = G.things.find(t => t.kind === "tab"); if (tab && tab !== last) { offered++; last = tab; } if (tab) { tab.x = 5; tab.way = null; } step(tick); }
+  const waited = G.section.id === "road" && !G.tab && G.lives > 0;
+  for (let t = 0; t < 40 && !G.tab; t += tick) step(tick); const took = G.tab; for (let t = 0; t < 60 && G.section.id === "road"; t += tick) step(tick);
+  dev.auto = false; return waited && offered > 3 && took && G.section.id === "walls";`), "without the tab the road goes on and offers it again; with it, the walls open");
+check(await run(`dev.auto = true; startRun(4.2); G.lights = 0; let warned = false;
+  while (G.mode !== "over") { for (const t of G.things) if (t.kind === "light") t.x = 5; step(tick); }
+  dev.auto = false; return el("overTitle").textContent === "Mission failed" && G.lives > 0 && !el("over").hidden;`), "takeoff with a square that is not full is a failed mission");
 
 const idle = await run(`const times = []; for (let i = 0; i < 5; i++) { startRun(0); while (G.mode !== "over") { const m = G.minute; step(tick); if (G.mode === "over") times.push(Math.round(m*60)); } } return times;`);
 check(idle.every(t => t > 3 && t < 60), `a player who never moves is out within a minute (${idle.join(", ")} s)`);
-check(await run(`const shapes = []; for (let type = 0; type <= 8; type++) for (let i = 0; i < 4; i++) shapes.push({ type, ang: Math.random()*6.3, off: Math.random()*.6, size: .1 + Math.random()*.4 });
+check(await run(`const shapes = []; for (let type = 0; type <= 7; type++) for (let i = 0; i < 4; i++) shapes.push({ type, ang: Math.random()*6.3, off: Math.random()*.6, size: .1 + Math.random()*.4 });
   const N = 48, { p, set } = program(FULL_SCREEN, "#version 300 es\\nprecision highp float; out vec4 frag; uniform vec4 s;" + SHAPE + "void main(){ float d = shape(s, gl_FragCoord.xy/24. - 1.); frag = vec4(vec3(clamp(d*.25 + .5, 0., 1.)), 1.); }");
   const tex = gl.createTexture(), fb = gl.createFramebuffer(), out = new Uint8Array(N*N*4); let worst = 0;
   gl.bindTexture(gl.TEXTURE_2D, tex); gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, N, N); gl.bindFramebuffer(gl.FRAMEBUFFER, fb); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
@@ -135,7 +157,7 @@ check(await run(`const shapes = []; for (let type = 0; type <= 8; type++) for (l
 
 const touch = (type, ...points) => send("Input.dispatchTouchEvent", { type, touchPoints: points.map(([x, y]) => ({ x, y })) });
 for (const x of [280, 60]) {
-  await run(`dev.clear = true; startRun(7.5); G.tx = G.ty = 0;`);
+  await run(`dev.clear = true; startRun(6); G.tx = G.ty = 0;`);
   await touch("touchStart", [x, 600]); await touch("touchMove", [x + 30, 600]); await touch("touchMove", [x + 60, 600]); await touch("touchEnd");
   check(await run(`dev.clear = false; return G.tx > .2;`), `a finger on the ${x > 195 ? "right" : "left"} steers`);
 }
@@ -158,21 +180,21 @@ if (process.argv.includes("--shots")) {
   mkdirSync(out, { recursive: true });
   for (const f of readdirSync(out)) if (f.endsWith(".png")) rmSync(join(out, f));
   const shoot = async name => { await sleep(300); writeFileSync(join(out, name + ".png"), Buffer.from((await send("Page.captureScreenshot")).data, "base64")); };
-  for (const m of [.1, .5, 1.5, 2.7, 3.2, 3.8, 4.5, 5.2, 6, 6.8, 7.01, 7.15, 7.4, 7.7, 8.3, 9, 9.7]) {
-    await run(`dev.auto = true; startRun(Math.max(0, ${m} - .15)); while (G.minute < ${m}) step(tick); dev.auto = false; dev.speed = 0;`);
-    await shoot(`${m.toFixed(2)}`);
-    await run(`dev.speed = 1;`);
-  }
-  await run(`dev.auto = true; startRun(7.9); for (let t = 0; t < 60 && !G.things.some(t => t.kind === "key"); t += tick) step(tick); while (G.things.find(t => t.kind === "key").z - G.dist > 7) step(tick); dev.auto = false; dev.speed = 0;`);
-  await shoot("key");
-  for (const ahead of [24, 13]) {
-    await run(`dev.auto = true; dev.speed = 1; const door = () => G.things.find(t => t.kind === "door"); for (let t = 0; t < 90 && !(door()?.z - G.dist < ${ahead}); t += tick) step(tick); dev.auto = false; dev.speed = 0;`);
-    await shoot(`door-${ahead}`);
-  }
+  const at = (from, until) => run(`dev.auto = true; dev.speed = 1; startRun(${from}); G.moved = 1; for (let t = 0; t < 120 && !(${until}); t += tick) step(tick); dev.auto = false; dev.speed = 0;`);
+  for (const m of [.3, .8, 1.6, 2.2, 3, 3.6, 4.3, 4.9, 5.4, 6, 6.8]) { await at(m - .15, `G.minute >= ${m}`); await shoot(m.toFixed(2)); }
+  const near = (kind, ahead) => `G.things.some(t => t.kind === "${kind}" && t.z - G.dist > 0 && t.z - G.dist < ${ahead})`;
+  await at(.95, near("tab", 9)); await shoot("tab");
+  await at(2, near("ramp", 9)); await shoot("ramp-1-middle");
+  await at(2.2, "G.air && G.airTime > .4"); await shoot("ramp-2-jump");
+  await at(3, near("ramp", 9)); await shoot("ramp-3-sides");
+  await at(3.9, "G.air && G.airTime > .7"); await shoot("ramp-4-float");
+  await at(4.5, near("ramp", 14)); await shoot("ramp-5-ring");
+  await run(`dev.speed = 1; dev.auto = true; startRun(4.2); G.lights = 5; G.moved = 1; while (G.minute < 4.35) step(tick); dev.auto = false; dev.speed = 0;`); await shoot("not-full");
+  await run(`dev.speed = 1; dev.auto = true; startRun(4.4); G.lights = 9; while (G.mode !== "over") { G.lights = 9; step(tick); } dev.auto = false;`); await shoot("menu-failed");
   await run(`dev.speed = 1; startRun(0); jump(END); step(tick);`); await shoot("menu-next");
   await run(`el("closeNext").click();`); await shoot("menu-home");
   await run(`el("openSettings").click();`); await shoot("menu-settings");
-  await run(`el("closeSettings").click(); startRun(3.4); while (G.mode !== "over") step(tick);`); await shoot("menu-over");
+  await run(`el("closeSettings").click(); startRun(2.3); while (G.mode !== "over") step(tick);`); await shoot("menu-over");
   console.log("     pictures are in tests/shots/");
 }
 

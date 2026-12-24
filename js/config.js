@@ -11,22 +11,44 @@ export function follow(points, minute) {
   return lerp(a, b, smooth(from, to, minute));
 }
 
-/* ---------- The course ---------- */
-export const speedAt = m => follow([[0, 14], [3, 17], [7, 19], [8, 18], [10, 21]], m);   // metres per second
+/* ---------- The course: when each section starts ---------- */
+export const TAB = 1;                    // the acid tab is on the road from here. The clock waits at WALLS until it is taken
+export const WALLS = 2;
+export const TAKEOFF = 4.5;              // the clock waits here for the ring of ramps, where the square must be full
+export const COMEUP = 5.5;
+export const END = 7;
 
-/* How far up the walls the ship can go. Studs on the wall mark the edge. */
+export const speedAt = m => follow([[0, 14], [WALLS, 17], [TAKEOFF, 19], [COMEUP, 18.5], [END, 21]], m);   // metres per second
+
+/* The level starts flat and curls up into the tunnel: 0 is flat, 1 is round, as it is once the walls open.
+   Only the picture curls. Everything else works as if it were always round, see curl(). */
+export const curlAt = m => follow([[.3, 0], [WALLS, 1]], m);
+/* Where a point of the round tunnel is drawn. Its angle and its height off the wall stay the same, the wall
+   just bends less. The same maths as curl() in shaders/common.js. */
+export function curl(x, y, k) {
+  if (k >= 1) return [x, y];
+  k = Math.max(k, .001);
+  const s = Math.atan2(x, -y), h = 1 - Math.hypot(x, y), half = Math.sin(k*s/2);
+  return [(1 - k*h)*Math.sin(k*s)/k, -1 + h*Math.cos(k*s) + 2*half*half/k];
+}
+
+/* How far up the walls the ship can go. The road runs up as far as that. */
 export const ROAD = .62;                 // the whole of the road, and no more
-export const climbAt = m => follow([[2.4, ROAD], [3, 1], [4, 1.7], [5, 2.5], [5.8, Math.PI]], m);
+export const climbAt = m => follow([[1.7, ROAD], [2.1, 1], [2.7, 1.7], [3.2, 2.5], [3.7, Math.PI]], m);
 
-/* 0 is held to the wall, 1 is free to fly anywhere. */
-export const TAKEOFF = 7;
-export const liftAt = m => follow([[TAKEOFF, 0], [TAKEOFF + .05, 1]], m);
+/* How hard a jump falls back: 1 is a drop, 0 is not at all. See flight.js. */
+export const SIDES = 2.75;               // ramps move from the road to the walls
+export const fallAt = m => follow([[SIDES, 1], [TAKEOFF - .2, .12]], m);
+
+/* How likely it is that a ramp can be missed for free, by driving round it. */
+export const skipAt = m => follow([[WALLS, 1], [SIDES, .6], [3.4, 0]], m);
 
 /* The square rises into a cube with the highest point it has climbed to. By takeoff it is one anyway. */
-export const tallFrom = (highest, m) => Math.max(smooth(.7, 2.2, highest), smooth(6, 6.9, m));
+export const tallFrom = (highest, m) => Math.max(smooth(.7, 2.2, highest), smooth(3.7, 4.4, m));
 
-/* The door at the end of takeoff. The clock waits here until it has been opened with the key. */
-export const DOOR = 8;
+/* Lights fill the square. Runs that start later have some already. */
+export const FULL = 16;
+export const lightsFrom = m => m >= TAKEOFF ? FULL : m >= WALLS ? 6 : 0;
 
 /* ---------- The ship ---------- */
 export const SHIP_R = .085;              // half its width
@@ -34,7 +56,6 @@ export const HOVER = .03;                // gap between the ship and the wall
 export const REACH = .84;                // how far from the centre it can fly
 export const STEER = 2.7;                // distance moved per screen width dragged
 export const MAX_LIVES = 3;
-export const LIGHTS_PER_LIFE = 10;       // lights caught to get a life back
 
 /* ---------- The view ---------- */
 export const EYE = 3.1;                  // how far the ship is from the camera
@@ -42,4 +63,4 @@ export const VIEW = .56;                 // view units per metre; squeezes depth
 export const THICK = .5/VIEW;            // barrier thickness
 export const SEE = 92;                   // how far ahead things are placed
 
-export const DEMO = [4.4, 9.8];          // the stretch that flies itself behind the menus
+export const DEMO = [0, TAB - .2];       // the stretch that plays itself behind the menus: the road, before the tab

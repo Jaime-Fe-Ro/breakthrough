@@ -19,10 +19,16 @@ turned through the 4th dimension by a second thumb (`js/shapes.js`), is on the l
   `shapeSD()` in `js/shapes.js` decides hits. The check script compares them.
 - **The camera lives in two places.** `project()` in `js/shaders/common.js` and `onScreen()` in
   `js/render.js`.
+- **The flat start is only in the picture.** Rules and sections treat the tunnel as round. `curl()` in
+  `js/config.js` and in `js/shaders/common.js` bends what is drawn, so anything new on the wall must go through it.
 - **No words during a run.** Teach with shapes, light, sound and vibration.
-- **The come-up starts with nothing.** Its first two minutes are only dodging.
-- **Things to dodge must stay readable** about a second before contact. Orange and yellow are
-  danger, small white lights are good, and teal is only the key and the door. Look at `--shots`
+- **The come-up starts with nothing.** It is only dodging until the owner asks for more.
+- **Jumps are predicted.** `arc()` in `js/flight.js` tells the walls section where a jump goes and
+  lands, using the same `leap()` and `fly()` as the game. Change those, not a copy.
+- **The square must be fillable.** Lights come one at a time and stop once it is full. Keep them few,
+  but with enough to spare that missing some is fine.
+- **Things to dodge must stay readable** about a second before contact. Orange, yellow and
+  red lamps are danger, white balls are good, and teal is only ramps. Look at `--shots`
   after visual changes.
 - **New files go in `FILES` in `sw.js`,** or the game will not work offline.
 - **Calmer visuals** (`settings.calm`) must keep reducing motion in any new effect.

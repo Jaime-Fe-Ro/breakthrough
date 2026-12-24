@@ -26,8 +26,10 @@ function frame(now) {
 
 const buzz = pattern => { try { navigator.vibrate?.(pattern); } catch {} };
 on("light", () => buzz(5));
-on("key", () => buzz([20, 40, 20]));
-on("door", () => buzz([15, 30, 15, 30, 40]));
+on("tab", () => buzz([20, 40, 20]));
+on("jump", last => buzz(last ? [15, 30, 15, 30, 60] : 15));
+on("land", () => buzz(12));
+on("failed", () => buzz([60, 40, 120]));
 on("pass", close => { if (close) buzz(5); });
 on("blocked", () => buzz(20));
 on("hit", () => buzz([40, 30, 70]));

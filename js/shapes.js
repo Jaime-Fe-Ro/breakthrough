@@ -3,7 +3,7 @@
 import { REACH, SHIP_R } from "./config.js";
 import { TAU, clamp, lerp, pick, rand } from "./util.js";
 
-export const HALF = 0, BAR = 1, HOLE = 2, CROSS = 3, DISC = 4, SLOT = 5, BLADES = 6, TWIN = 7, DOORWAY = 8;
+export const HALF = 0, BAR = 1, HOLE = 2, CROSS = 3, DISC = 4, SLOT = 5, BLADES = 6, TWIN = 7;
 
 /* Distance to the solid part, negative inside it. */
 export function shapeSD(s, x, y) {
@@ -19,8 +19,7 @@ export function shapeSD(s, x, y) {
       const t = TAU/3, m = Math.atan2(qy, qx) + t/2;
       return Math.hypot(qx, qy)*Math.abs(Math.sin(m - t*Math.floor(m/t) - t/2)) - s.size;
     }
-    case TWIN: return s.size - Math.min(Math.hypot(qx - s.off, qy), Math.hypot(qx + s.off, qy));
-    default: return s.size - Math.hypot(qx, qy);   // DOORWAY
+    default: return s.size - Math.min(Math.hypot(qx - s.off, qy), Math.hypot(qx + s.off, qy));   // TWIN
   }
 }
 

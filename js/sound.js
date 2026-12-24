@@ -1,6 +1,6 @@
 /* Music and effects, all synthesised. The mix opens up a little with each section. */
 import { clamp, pick } from "./util.js";
-import { DOOR, TAKEOFF, follow } from "./config.js";
+import { COMEUP, END, FULL, TAKEOFF, WALLS, follow } from "./config.js";
 import { G, isLive, on } from "./game.js";
 import { settings } from "./settings.js";
 
@@ -9,7 +9,7 @@ const SCALE = [0, 1, 4, 5, 7, 8, 11];        // double harmonic
 const hz = i => ROOT*Math.pow(2, (SCALE[((i%7) + 7)%7] + 12*Math.floor(i/7))/12);
 
 /* How full the music is, 0 to 1. It drops back for the come-up, where nothing happens yet. */
-const energyAt = m => follow([[0, .05], [3, .25], [TAKEOFF - .1, .5], [TAKEOFF + .1, .7], [DOOR, .7], [DOOR + .2, .2], [10, .35]], m);
+const energyAt = m => follow([[0, .05], [WALLS, .25], [TAKEOFF - .1, .5], [TAKEOFF + .1, .7], [COMEUP, .7], [COMEUP + .2, .2], [END, .35]], m);
 
 let ac, out, echo, filter;
 let nextBeat = 0, beat = 0;
@@ -79,7 +79,7 @@ export function updateSound() {
   while (nextBeat < t + .12) {
     playBeat(nextBeat, energy);
     beat++;
-    nextBeat += 60/(92 + 24*clamp(G.minute/10, 0, 1))/4;
+    nextBeat += 60/(92 + 24*clamp(G.minute/END, 0, 1))/4;
   }
 }
 
@@ -87,9 +87,14 @@ export function updateSound() {
 const effect = (name, fn) => on(name, data => { if (ac && settings.sound && ac.state === "running") fn(ac.currentTime, data); });
 const chime = (t, notes, gap, len, vol) => notes.forEach((n, i) => note(hz(n), t + i*gap, len, vol, { wet: .8 }));
 effect("pass", (t, close) => { hiss(t, .18, .12, 900, 260); if (close) note(hz(30), t, .35, .12, { wet: .8 }); });
-effect("light", t => note(hz(28 + G.lights%7), t, .3, .08, { type: "sine", wet: .7 }));   // climbs the scale as they are caught
-effect("key", t => chime(t, [21, 25, 28, 32], .07, .9, .12));
-effect("door", t => { hiss(t, 1.1, .35, 200, 2400); chime(t, [14, 18, 21, 25, 28], .12, 1.2, .1); });
+effect("light", (t, full) => {              // climbs the scale as the square fills
+  note(hz(21 + Math.round(14*G.lights/FULL)), t, .4, .1, { type: "sine", wet: .7 });
+  if (full) chime(t + .1, [28, 30, 32, 35], .07, 1.1, .1);
+});
+effect("tab", t => { chime(t, [21, 22, 25, 29], .1, 1.6, .1); note(hz(7), t, 2, .16, { type: "sine", slideTo: hz(8) }); });
+effect("jump", (t, last) => { hiss(t, last ? 1.6 : .5, .3, 300, last ? 4000 : 1800); if (last) chime(t, [14, 18, 21, 25, 28, 32], .1, 1.6, .1); });
+effect("land", t => note(90, t, .18, .4, { type: "sine", slideTo: 40 }));
+effect("failed", t => { note(hz(14), t, 1, .14, { type: "sawtooth", wet: .5, slideTo: hz(7) }); note(hz(16), t, 1, .1, { type: "sawtooth", wet: .5, slideTo: hz(8) }); });
 effect("hit", t => { hiss(t, .7, .8, 1800, 90); note(150, t, .6, .6, { type: "square", wet: .3, slideTo: 30 }); });
 effect("section", (t, section) => { if (!section.jumped) chime(t, [14, 16, 18, 21, 25], .09, 1.4, .1); });
 

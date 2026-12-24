@@ -1,7 +1,8 @@
 /* Menus and the display over the game. */
 import { $, clock } from "./util.js";
+import { END, FULL } from "./config.js";
 import { G, endRun, isLive, on, pauseRun, resumeRun, startRun } from "./game.js";
-import { BUILT, END, SECTIONS, sectionAt } from "./sections/index.js";
+import { BUILT, SECTIONS, sectionAt } from "./sections/index.js";
 import { best, onComputer, save, saveBest, settings } from "./settings.js";
 
 /* Shows one of the menus, or none during a run. */
@@ -31,21 +32,23 @@ function drawStartLine() {
 /* Called every frame. A run has no words: a moving ring shows how to steer. */
 export function updateHud() { $("steerHint").classList.toggle("show", G.hint); }
 
-function showResult({ minute, finished, close, lights, cheat, section }) {
+function showResult({ minute, finished, failed, close, lights, cheat, section }) {
   const { id } = chosen(), before = best[id] ?? 0, record = minute > before && !cheat;
   if (record) saveBest(id, minute);
   drawStarts();
   if (finished) return showNext("You reached the end of what is built so far.");
   const upcoming = SECTIONS.find(s => s.from > minute), away = Math.ceil((upcoming.from - minute)*60);
+  const why = `The square has to be full by takeoff. You caught ${lights} of ${FULL} lights.`;
   const parts = [
+    failed ? why : lights < FULL ? `${lights} of ${FULL} lights.` : "",
     record ? (before ? `You beat ${clock(before)}.` : "") : `Your best is ${clock(before)}.`,
-    `${lights} ${lights === 1 ? "light" : "lights"}, ${close} close ${close === 1 ? "call" : "calls"}.`,
-    away < 30 ? `${upcoming.name} was ${away} s away.` : "",
+    close ? `${close} close ${close === 1 ? "call" : "calls"}.` : "",
+    away < 30 && !failed ? `${upcoming.name} was ${away} s away.` : "",
   ];
-  $("overTitle").textContent = record && before ? "New best" : "Run over";
+  $("overTitle").textContent = failed ? "Mission failed" : record && before ? "New best" : "Run over";
   $("overTime").textContent = clock(minute);
   $("overSection").textContent = section.name;
-  $("overLine").textContent = cheat ? "Dev tools changed this run, so it doesn't count towards your best." : parts.filter(Boolean).join(" ");
+  $("overLine").textContent = cheat ? (failed ? why + " " : "") + "Dev tools changed this run, so it doesn't count towards your best." : parts.filter(Boolean).join(" ");
   show("over");
 }
 /* The plan for the part that is not built yet, from sections/next.js. */

@@ -1,8 +1,8 @@
 /* Drawing. Each frame: the tunnel fills the screen, solid things go in front of it, then see-through
    and glowing things from far to near, then the ship. A last pass finishes the picture. */
 import { $, clamp, lerp, smooth } from "./util.js";
-import { EYE, SHIP_R, VIEW, climbAt, liftAt, speedAt } from "./config.js";
-import { G, isLive } from "./game.js";
+import { EYE, SHIP_R, VIEW, climbAt, curl, curlAt, speedAt } from "./config.js";
+import { G, isLive, isUrgent } from "./game.js";
 import { settings } from "./settings.js";
 import { CARD, FULL_SCREEN } from "./shaders/common.js";
 import tunnelSource from "./shaders/tunnel.js";
@@ -10,6 +10,7 @@ import { BLOCK_FRAGMENT, BLOCK_VERTEX, VERTICES } from "./shaders/block.js";
 import barrierSource from "./shaders/barrier.js";
 import glowSource from "./shaders/glow.js";
 import { SHIP_FRAGMENT, SHIP_VERTEX } from "./shaders/ship.js";
+import { TAB_FRAGMENT, TAB_VERTEX } from "./shaders/tab.js";
 import postSource from "./shaders/post.js";
 
 const view = $("view");
@@ -40,7 +41,7 @@ export function program(vertex, fragment) {
 export function setupGL() {
   programs = {
     tunnel: program(FULL_SCREEN, tunnelSource), block: program(BLOCK_VERTEX, BLOCK_FRAGMENT), barrier: program(CARD, barrierSource),
-    glow: program(CARD, glowSource), ship: program(SHIP_VERTEX, SHIP_FRAGMENT), post: program(FULL_SCREEN, postSource),
+    glow: program(CARD, glowSource), tab: program(TAB_VERTEX, TAB_FRAGMENT), ship: program(SHIP_VERTEX, SHIP_FRAGMENT), post: program(FULL_SCREEN, postSource),
   };
   gl.bindVertexArray(gl.createVertexArray());
   gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.depthFunc(gl.LEQUAL);
@@ -82,62 +83,72 @@ function onScreen(x, y, z) {
 /* The ship's eight corners on screen, from its middle. On the wall it is a tile, as tall as it has climbed.
    In the air it is a cube, turning slowly. */
 const corners = new Float32Array(16);
-function shipCorners(lift, middle) {
+function shipCorners(lift, ship, middle) {
   const calm = settings.calm ? .3 : 1, yaw = lift*(.5*Math.sin(G.clock*.7)*calm + G.vx*.12), pitch = lift*(.45 + .3*Math.sin(G.clock*.5)*calm);
-  const turn = G.tilt - G.vx*.07, along = lerp(1.6, 1, G.tall);
+  const turn = G.tilt*curlAt(G.minute) - G.vx*.07, along = lerp(1.6, 1, G.tall);
   const [cy, sy, cp, sp, ct, st] = [yaw, pitch, turn].flatMap(a => [Math.cos(a), Math.sin(a)]);
   for (let i = 0; i < 8; i++) {
     const x = i & 1 ? 1 : -1, y = (i & 2 ? 1 : -1)*G.tall, z = i & 4 ? along : -along;
     const x1 = cy*x - sy*z, z1 = sy*x + cy*z, y1 = cp*y - sp*z1, z2 = sp*y + cp*z1;
-    const [px, py] = onScreen(G.x + (ct*x1 - st*y1)*SHIP_R, G.y + (st*x1 + ct*y1)*SHIP_R, EYE + z2*SHIP_R);
+    const [px, py] = onScreen(ship[0] + (ct*x1 - st*y1)*SHIP_R, ship[1] + (st*x1 + ct*y1)*SHIP_R, EYE + z2*SHIP_R);
     corners[i*2] = px - middle[0]; corners[i*2 + 1] = py - middle[1];
   }
 }
 const quad = () => gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
 
-function drawBlocks() {
-  const { p, set } = programs.block;
-  gl.useProgram(p);
+function drawSolid() {
+  const { block, tab } = programs;
+  gl.useProgram(block.p);
   for (const t of G.things) {
-    if (t.kind !== "block") continue;
-    set.uA(t.a + t.roll*Math.max(t.z - G.dist, 0), t.w, t.h, viewZ(t.z));
-    set.uB(t.l*VIEW, t.look, clamp(t.gone/1.75, 0, 1));
+    if (t.look === undefined) continue;
+    block.set.uA(t.a + t.roll*Math.max(t.z - G.dist, 0), t.w, t.h, viewZ(t.z));
+    block.set.uB(t.l*VIEW, t.look, clamp(t.gone/1.75, 0, 1));
     gl.drawArrays(gl.TRIANGLES, 0, VERTICES);
   }
-}
-function drawGlow(isKey, x, y, z, half, brightness) {
-  const { p, set } = programs.glow;
-  gl.useProgram(p); set.uPlace(x, y, z, half); set.uGlow(isKey ? 1 : 0, brightness, G.clock*2.4);
+  const paper = G.things.find(t => t.kind === "tab" && t.gone < 1.7);
+  if (!paper) return;
+  gl.useProgram(tab.p);
+  const k = curlAt(G.minute), taken = clamp(paper.gone, 0, 1);
+  tab.set.uPlace(...curl(lerp(paper.x, G.x, taken), lerp(paper.y, G.y, taken), k), viewZ(paper.z), .17*(1 - paper.gone/1.75));
+  tab.set.uLean(paper.a*k + (settings.calm ? .036 : .12)*Math.sin(G.clock*2));
   quad();
 }
-/* Barriers, the door, lights and the key, far to near. */
+const BALL = [1, .93, .75], LAMP = [1, .2, .05], PAPER = [.5, .12, .35];
+function drawGlow([r, g, b], x, y, z, half, brightness, core) {
+  const { p, set } = programs.glow;
+  gl.useProgram(p); set.uPlace(...curl(x, y, curlAt(G.minute)), z, half); set.uGlow(r*brightness, g*brightness, b*brightness, core);
+  quad();
+}
+/* Barriers, balls of light and lamps, far to near. */
 function drawClear() {
-  const { p, set } = programs.barrier, next = G.things.find(t => t.shape && t.z > G.dist), door = G.things.find(t => t.kind === "door");
-  for (const t of G.things.filter(t => t.kind !== "block").sort((a, b) => b.z - a.z)) {
-    const z = viewZ(t.z), left = t.gone ? clamp(1.75 - t.gone, 0, 1) : 1;
-    if (z < .1) continue;
-    if (!t.shape) { drawGlow(t.kind === "key", t.x, t.y, z, (t.kind === "key" ? .42 : .17)*Math.max(1, t.gone*1.4), left*smooth(50, 30, z)); continue; }
-    const opacity = smooth(EYE - .75, EYE - .05, z)*smooth(50, 36, z)*left, s = t.shape;
-    if (opacity < .004) continue;
-    gl.useProgram(p);
-    set.uPlace(0, 0, z, 1.02);
-    set.uShape(s.type, s.ang + t.spin*Math.max(0, t.z - G.dist), s.off, s.size);   // unwinds to the real angle on arrival
-    set.uState(opacity, t === next ? 1 : 0, t.open ?? -1);
-    quad();
-  }
-  if (G.key) {                           // carried beside the ship, then it flies ahead to the door
-    const go = door ? smooth(34, 18, door.z - G.dist) : 0, a = G.clock*1.7;
-    drawGlow(true, lerp(G.x + Math.cos(a)*.24, 0, go), lerp(G.y + Math.sin(a)*.24, 0, go), lerp(EYE - .55, door ? viewZ(door.z) - .05 : EYE, go), lerp(.17, .42, go), 1 - (door?.open ?? 0));
+  const { p, set } = programs.barrier, next = G.things.find(t => t.kind === "barrier" && t.z > G.dist);
+  for (const t of G.things.filter(t => t.kind !== "ramp").sort((a, b) => b.z - a.z)) {
+    const z = viewZ(t.z), left = t.gone ? clamp(1.75 - t.gone, 0, 1) : 1, shown = left*smooth(50, 34, z);
+    if (z < .1 || shown < .004) continue;
+    if (t.kind === "light") drawGlow(BALL, t.x, t.y, z, .17*Math.max(1, t.gone*1.5), shown*smooth(EYE - 1.2, EYE - .3, z), .34);
+    else if (t.kind === "tab") drawGlow(PAPER, t.x, t.y, z + .1, .5, shown, 0);
+    else if (t.kind === "block") {                 // a warning lamp on top
+      const a = t.a + t.roll*Math.max(t.z - G.dist, 0), r = 1 - t.h - .025;
+      drawGlow(LAMP, Math.sin(a)*r, -Math.cos(a)*r, z - .02, .15, shown*.9, .2);
+    } else {
+      const s = t.shape, opacity = smooth(EYE - .75, EYE - .05, z)*shown;
+      gl.useProgram(p);
+      set.uPlace(0, 0, z, 1.02);
+      set.uShape(s.type, s.ang + t.spin*Math.max(0, t.z - G.dist), s.off, s.size);   // unwinds to the real angle on arrival
+      set.uState(opacity, t === next ? 1 : 0);
+      quad();
+    }
   }
 }
 
 export function draw() {
   resize();
-  const { calm } = settings, { w, h } = size, shake = G.shake*.05, lift = liftAt(G.minute);
+  const { calm } = settings, { w, h } = size, shake = G.shake*.05, { lift } = G;
   const blink = G.mode === "dying" ? Math.max(0, 1 - G.dieT*1.6) : G.safe > 0 && isLive() ? .6 + .4*Math.cos(G.safe*14) : 1;
   camera = [G.camX + shake*Math.sin(G.clock*71), G.camY + shake*Math.sin(G.clock*83)];
   for (const { p, set } of Object.values(programs)) {
     gl.useProgram(p);
+    set.uCurl?.(curlAt(G.minute));
     set.uRes?.(w, h); set.uCam?.(...camera); set.uBend?.(G.bendX, G.bendY); set.uRoll?.(G.roll);
     set.uTravel?.(G.dist*VIEW - EYE);
   }
@@ -146,17 +157,18 @@ export function draw() {
   gl.depthMask(true); gl.enable(gl.DEPTH_TEST); gl.disable(gl.BLEND); gl.clear(gl.DEPTH_BUFFER_BIT);
 
   const { tunnel, ship, post } = programs, climb = climbAt(G.minute), later = climbAt(G.minute + .05);
+  const at = curl(G.x, G.y, curlAt(G.minute));   // where the ship is drawn
   gl.useProgram(tunnel.p);
-  tunnel.set.uShip(G.x, G.y, blink*(1 - .5*lift));
+  tunnel.set.uShip(...at, blink*(1 - .5*lift));
   tunnel.set.uClimb(climb, (later - climb)/(.05*60*speedAt(G.minute)*VIEW));
   gl.drawArrays(gl.TRIANGLES, 0, 3);
-  drawBlocks();
+  drawSolid();
   gl.enable(gl.BLEND); gl.depthMask(false);
   drawClear();
-  const middle = onScreen(G.x, G.y, EYE);
-  shipCorners(lift, middle);
+  const middle = onScreen(...at, EYE);
+  shipCorners(lift, at, middle);
   gl.useProgram(ship.p);
-  ship.set.uMiddle(...middle); ship.set.uCorners(corners); ship.set.uBlink(blink);
+  ship.set.uMiddle(...middle); ship.set.uCorners(corners); ship.set.uState(blink, G.fill, G.tab ? 1 : 0, isUrgent() ? .5 + .5*Math.sin(G.clock*5) : 0);
   quad();
 
   gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST);

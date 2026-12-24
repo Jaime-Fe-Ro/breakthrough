@@ -1,8 +1,8 @@
 /* The dev panel: skip, freeze, or let the game play itself. Runs it helps never count as a best. */
 import { $, clock } from "./util.js";
-import { speedAt } from "./config.js";
+import { END, speedAt } from "./config.js";
 import { G, jump, on } from "./game.js";
-import { END, SECTIONS } from "./sections/index.js";
+import { SECTIONS } from "./sections/index.js";
 import { DEV_OFF, dev, save, settings } from "./settings.js";
 import { size } from "./render.js";
 
